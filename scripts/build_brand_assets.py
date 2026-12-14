@@ -7,7 +7,8 @@ rather than hand-drawn means it can be regenerated at any size, and reviewed as
 a diff instead of an opaque binary.
 
 Usage: ``python scripts/build_brand_assets.py``
-Requires Pillow (``pip install pillow``), which is a dev-only dependency.
+Install Pillow with ``python -m pip install -r requirements-brand.txt`` in a
+separate virtual environment.
 """
 
 from __future__ import annotations
