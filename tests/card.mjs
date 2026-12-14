@@ -22,3 +22,14 @@ test("localization follows runtime language and falls back by key",async()=>{
   await card.localize({language:"zz"});
   assert.equal(card.t("tasks"),"Tasks");
 });
+test("locally filters user text without treating it as markup",()=>{
+ const card=new Card();
+ card._hass={entities:{},devices:{},config:{time_zone:"Europe/Brussels"}};
+ card.locale="fr-BE";
+ card._strings=JSON.parse(readFileSync("custom_components/appliance_care/frontend/translations/fr.json","utf8"));
+ const task={entity_id:"sensor.x",state:"ok",attributes:{task:"<img> Filtre",category:"Cuisine",days_remaining:2,days_limit:30}};
+ card.filters={search:"filtre",category:"Cuisine"};
+ assert.equal(card.selected([task]).length,1);
+ assert.ok(card.row(task).includes("&lt;img&gt;"));
+ assert.equal(card.hint(task),"Encore 2 jours");
+});

@@ -16,14 +16,6 @@ const TASK_KEY = "task_status";
 const COUNTER_KEY = "cycles";
 
 const STATUS_ORDER = { overdue: 0, due_soon: 1, ok: 2 };
-const STATUS_LABELS = {
-  overdue: "Due",
-  due_soon: "Due soon",
-  ok: "OK",
-  unavailable: "Unavailable",
-  unknown: "Unknown",
-};
-
 const isUnavailable = (state) =>
   !state || state.state === "unavailable" || state.state === "unknown";
 
@@ -52,38 +44,6 @@ const sniffedTaskIds = (hass) =>
         typeof state.attributes.progress === "number",
     )
     .map((state) => state.entity_id);
-
-/** Format a "x left" hint from whichever limit is closest to being reached. */
-const remainingLabel = (attrs) => {
-  const candidates = [
-    [attrs.cycles_remaining, attrs.cycles_limit, "cycle", "cycles"],
-    [attrs.hours_remaining, attrs.hours_limit, "hour", "hours"],
-    [attrs.days_remaining, attrs.days_limit, "day", "days"],
-  ].filter(([remaining, limit]) => limit && remaining !== null && remaining !== undefined);
-
-  if (!candidates.length) return "";
-
-  const [remaining, , singular, plural] = candidates.reduce((a, b) =>
-    a[0] / a[1] <= b[0] / b[1] ? a : b,
-  );
-  const rounded = Math.round(Math.abs(remaining) * 10) / 10;
-  const unit = rounded === 1 ? singular : plural;
-  return remaining < 0
-    ? `${rounded} ${unit} over`
-    : `${rounded} ${unit} left`;
-};
-
-const relativeDate = (iso) => {
-  if (!iso) return "never";
-  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
-  if (days <= 0) return "today";
-  if (days === 1) return "yesterday";
-  if (days < 30) return `${days} days ago`;
-  const months = Math.round(days / 30);
-  if (months < 12) return `${months} month${months === 1 ? "" : "s"} ago`;
-  const years = Math.round(days / 365);
-  return `${years} year${years === 1 ? "" : "s"} ago`;
-};
 
 const languages = new Map();
 function dictionary(language) {
@@ -121,492 +81,282 @@ class Localized extends HTMLElement {
   }
 }
 
-class MaintenanceTrackerCard extends Localized {
-  constructor() {
-    super();
-    this._config = {};
-    this._hass = null;
-    this._built = false;
-    this._rows = new Map();
+const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
+const icon = name => `<ha-icon icon="${esc(name)}"></ha-icon>`;
+const option = (value,label,selected) => `<option value="${esc(value)}" ${value===selected?"selected":""}>${esc(label)}</option>`;
+const button = (action,label,id="",cls="") => `<button type="button" class="${cls}" data-action="${action}" data-id="${esc(id)}">${label}</button>`;
+const unique = values => [...new Set(values.filter(Boolean))];
+const download = (name,content,type) => {
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+const csvCell=value=>'"'+String(value??"").replace(/^[\s]*[=+@-]/,m=>"'"+m).replaceAll('"','""')+'"';
+const css=`
+ :host{display:block;--accent:var(--primary-color,#00796b);--ink:var(--primary-text-color,#20292b);--line:var(--divider-color,#dce1e0);--sub:var(--secondary-text-color,#627173);--paper:var(--card-background-color,#fff);--soft:color-mix(in srgb,var(--accent) 7%,var(--paper))}
+ *{box-sizing:border-box}
+ ha-card{display:block;padding:18px;color:var(--ink);font:inherit;container-type:inline-size}
+ .stack,form,fieldset{display:grid;gap:12px;min-width:0}
+ .line,nav,header,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+ header,footer{justify-content:space-between}
+ h2,h3,p{margin:0;overflow-wrap:anywhere}h2{font-size:1.28rem;font-weight:600;letter-spacing:-.03em}h3{font-size:1rem}
+ button,input,select,textarea{font:inherit;color:inherit;min-width:0;border:1px solid var(--line);border-radius:11px;padding:10px;background:var(--paper)}
+ button{font-weight:550;cursor:pointer;min-height:40px;line-height:1.3}
+ button:hover,button.active,.summary{background:var(--soft);color:var(--accent)}
+ button:focus-visible,input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
+ button.primary{color:var(--text-primary-color,#fff);background:var(--accent);border-color:transparent}
+ button:disabled{opacity:.55;cursor:default}
+ button.plain{background:none;border:none;padding:4px;text-align:left;overflow-wrap:anywhere}
+ nav{gap:4px;border-bottom:1px solid var(--line);padding-bottom:8px}
+ nav button{border:0;font-size:.86em;padding:8px;flex:1}
+ input:not([type=checkbox]),textarea,select{width:100%;max-width:100%}
+ input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px;vertical-align:middle}
+ label{font-size:.92em;display:block}label input,label select,label textarea{margin-top:5px}
+ fieldset{border:1px solid var(--line);border-radius:12px}
+ .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:8px}
+ .summary{display:grid;grid-template-columns:repeat(3,1fr);padding:10px;border-radius:14px;gap:4px}
+ .summary button{color:var(--ink);font-size:.85em;background:none;border:1px solid transparent;padding:4px}
+ .summary .active{border-color:var(--accent)}
+ .summary strong{font-size:1.6em;display:block;color:var(--tone)}
+ article{padding:14px 0;border-bottom:1px solid var(--line);display:grid;gap:7px;overflow-wrap:anywhere}
+ .grow{flex:1;min-width:100px}
+ .label,small,summary{font-size:.86em;color:var(--sub)}
+ .pill{color:var(--tone);font-weight:600;font-size:.84em}
+ .meter{height:6px;border-radius:6px;background:var(--line);overflow:hidden}
+ .meter i{height:100%;display:block;background:var(--tone)}
+ .message{color:var(--accent);font-weight:600}
+ .error{color:var(--error-color,#b42720)}
+ .bars{display:flex;align-items:end;gap:2px;height:100px}
+ .bars span{background:var(--accent);flex:1;min-height:2px;border-radius:3px}
+ .muted{color:var(--sub);padding:16px 0}
+ .actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+ .actions button{font-size:.9em}
+ @container (max-width:350px){.summary{padding:5px}nav button{font-size:.8em}button{padding:8px}.actions{justify-content:start}}
+`;
+
+class ApplianceCard extends Localized {
+ static getConfigElement(){return document.createElement(EDITOR_TAG)}
+ static getStubConfig(){return {type:"custom:"+CARD_TAG}}
+ _config={};filters={};tab="tasks";offset=0;period=30;month=0;catalog=[];revision=0;
+ getCardSize(){return 3+(this.visibleCount||1)}
+ setConfig(config){
+  if(config.entities&&!Array.isArray(config.entities))throw new TypeError("entities");
+  this._config={show_counter:true,show_progress:true,...config};
+  this.registry=null;this.filters={};this.panel=null;
+  if(this._hass)this.hass=this._hass;
+ }
+ set hass(hass){
+  const old=this._hass;this._hass=hass;
+  this.localize(hass);
+  if(this.registry!==hass.entities||!this.ids){
+   this.registry=hass.entities;
+   this.ids=registryIds(hass,TASK_KEY);this.counters=registryIds(hass,COUNTER_KEY);
+   this.related=Object.values(hass.entities||{}).filter(e=>e.platform===PLATFORM&&e.entity_id.startsWith("sensor.")).map(e=>e.entity_id);
+  }else if(old?.devices===hass.devices && old.user===hass.user && this.related.length && [...this.related,...(this._config.entities||[]),this._config.counter_entity].every(id=>old.states[id]===hass.states[id]))return;
+  if(!this.panel)this._render();
+ }
+ _deviceId(tasks){
+  if(this._config.device)return this._config.device;
+  const ids=tasks.map(t=>this._hass.entities?.[t.entity_id]?.device_id);
+  return ids.length&&ids.every(id=>id===ids[0])?ids[0]:null;
+ }
+ deviceName(id){
+  const d=this._hass.devices?.[id];return d?.name_by_user||d?.name||"";
+ }
+ device(t){return this._hass.entities?.[t.entity_id]?.device_id}
+ tasks(){
+  const h=this._hass;
+  const ids=this._config.entities||(this.ids.length?this.ids:(this.related.length?this.related.filter(id=>h.states[id]?.attributes?.task_ref):sniffedTaskIds(h)));
+  return ids.map(id=>h.states[id]).filter(t=>t&&(!this._config.device||this.device(t)===this._config.device))
+    .sort((a,b)=>(STATUS_ORDER[a.state]??9)-(STATUS_ORDER[b.state]??9)||(b.attributes.progress||0)-(a.attributes.progress||0));
+ }
+ rpc(op,data={}){return this._hass.callWS({type:"appliance_care/manage",op,data})}
+ get admin(){return this._hass.user?.is_admin===true}
+ async refreshCatalog(){
+   this.catalog=this.admin?await this.rpc("list"):[];
+   return this.catalog.filter(a=>!this._config.device||this._config.device===a.device);
+ }
+ selected(tasks){
+  const f=this.filters;
+  return tasks.filter(t=>(!f.device||this.device(t)===f.device)&&(!f.category||t.attributes.category===f.category)&&(!f.state||t.state===f.state)&&[t.attributes.task,this.deviceName(this.device(t)),t.attributes.category,t.attributes.instructions].join(" ").toLowerCase().includes((f.search||"").toLowerCase()));
+ }
+ date(value){
+  if(!value)return this.t("never");
+  return new Intl.DateTimeFormat(this.locale,{dateStyle:"medium",timeZone:this._hass.config.time_zone}).format(new Date(value));
+ }
+ money(value,currency=this._hass.config.currency){
+  return currency?new Intl.NumberFormat(this.locale,{style:"currency",currency}).format(value):String(value);
+ }
+ hint(t){
+   const a=t.attributes;
+   if(isUnavailable(t))return this.t("unavailable");
+   const key=["cycles","hours","days"].filter(k=>a[k+"_limit"]>0&&a[k+"_remaining"]!=null).sort((a1,b)=>a[a1+"_remaining"]/a[a1+"_limit"]-a[b+"_remaining"]/a[b+"_limit"])[0];
+   if(!key)return "";
+   const n=a[key+"_remaining"];
+   return this.t(n<0?"late":"remaining",{duration:this.unit(n,key.slice(0,-1))});
+ }
+ tone(t){return ({ok:"var(--success-color,#168456)",due_soon:"var(--warning-color,#bf7500)",overdue:"var(--error-color,#c34234)"})[t.state]||"var(--sub)"}
+ row(t){
+  const a=t.attributes,id=t.entity_id;
+  const p=Math.min(100,Math.max(0,Number(a.progress)||0));
+  return `<article style="--tone:${this.tone(t)}">
+  <div class="line">${icon(a.task_icon||"mdi:wrench-outline")}<div class="grow">
+  <small>${esc([this.deviceName(this.device(t)),a.category].filter(Boolean).join(" · "))}</small>
+  <h3>${button("info",esc(a.task||a.friendly_name||id),id,"plain")}</h3></div>
+  <span class="pill">${this.t(t.state)} · ${p}%</span></div>
+  ${this._config.show_progress?`<div class="meter"><i style="width:${p}%"></i></div>`:""}
+  <div class="line"><small>${esc(this.hint(t))}</small><small>${this.t("last")} · ${this.date(a.last_service)}</small></div>
+  ${a.instructions?`<p>${esc(a.instructions)}</p>`:""}
+  <div class="actions">${this.actions(t)}</div></article>`;
+ }
+ actions(t){return isUnavailable(t)?"":button("done",this.t("done"),t.entity_id)}
+ footer(tasks){
+  const d=this._deviceId(tasks);
+  const c=this._config.counter_entity||(d&&this.counters.find(id=>this._hass.entities[id]?.device_id===d));
+  const counter=this._hass.states[c];
+  if(!this._config.show_counter||isUnavailable(counter))return "";
+  return `<footer><small>${this.unit(+counter.state,"cycle")} ${counter.attributes.cycle_in_progress?this.t("running"):""}</small>${button("cycle",this.t("add_cycle"),c)}</footer>`;
+ }
+ navigation(){
+   const tabs=["tasks","calendar",...(this.admin?["journal","statistics"]:[])];
+   return `<nav>${tabs.map(k=>button("tab",this.t(k),k,this.tab===k?"active":"")).join("")}</nav>`;
+ }
+ controls(tasks){
+  const select=(key,label,values,display=v=>v)=>`<select aria-label="${this.t(label)}" data-filter="${key}">${option("",this.t(label))}${unique(values).map(v=>option(v,display(v),this.filters[key])).join("")}</select>`;
+  return `<div class="summary">${["overdue","due_soon","ok"].map(k=>`<button data-action="state" data-id="${k}" class="${this.filters.state===k?"active":""}" style="--tone:${this.tone({state:k})}"><strong>${tasks.filter(t=>t.state===k).length}</strong>${this.t(k)}</button>`).join("")}</div>
+  <div class="grid"><input data-filter="search" type="search" aria-label="${this.t("search")}" placeholder="${this.t("search")}" value="${esc(this.filters.search)}">
+  ${this._config.device?"":select("device","appliance",tasks.map(t=>this.device(t)),d=>this.deviceName(d))}
+  ${select("category","category",tasks.map(t=>t.attributes.category))}</div>`;
+ }
+ calendar(tasks){
+  const month=new Date();month.setDate(1);month.setMonth(month.getMonth()+this.month);
+  const fmt=new Intl.DateTimeFormat(this.locale,{month:"long",year:"numeric"});
+  const events=tasks.filter(t=>t.attributes.next_due&&fmt.format(new Date(t.attributes.next_due))===fmt.format(month)).sort((a,b)=>Date.parse(a.attributes.next_due)-Date.parse(b.attributes.next_due));
+  return `<header>${button("month","‹","-1")}${fmt.format(month)}${button("month","›","1")}</header>`+events.map(t=>`<article>${t.attributes.estimated?this.t("estimated")+" · ":""}${this.date(t.attributes.next_due)}<b>${esc(t.attributes.task)}</b>${esc(this.deviceName(this.device(t)))}</article>`).join("");
+ }
+ async details(){
+  const list=await this.refreshCatalog();
+  const entry=list.find(a=>a.id===this.appliance)||list[0];
+  if(!entry)return;
+  this.appliance=entry.id;
+  this.result=await this.rpc(this.tab,{entry_id:entry.id,days:this.period,query:this.query||"",offset:this.offset});
+  this._render();
+ }
+ detailsView(){
+  const r=this.result;if(!r)return this.t("empty");
+  const selector=`<select data-view="appliance" aria-label="${this.t("appliance")}">${this.catalog.filter(a=>!this._config.device||a.device===this._config.device).map(a=>option(a.id,a.name,this.appliance)).join("")}</select>`;
+  if(this.tab==="journal")return selector+`<div class="line"><input class="grow" data-view="query" type="search" value="${esc(this.query)}" placeholder="${this.t("search")}">${button("refresh",this.t("search"))}</div>`+
+    r.rows.map(v=>`<article><header><b>${esc(v.task)}</b>${this.money(v.cost,v.currency)}</header><small>${this.date(v.date)} · ${this.unit(v.cycles,"cycle")} · ${this.unit(v.hours,"hour")}</small>${esc([v.part,v.note].filter(Boolean).join(" · "))}</article>`).join("")+
+    `<footer>${this.offset?button("page",this.t("back"),"-30"):""}${r.total}${this.offset+30<r.total?button("page",this.t("next"),"30"):""}</footer>`;
+  const groups={};
+  for(const row of r)for(const [k,v] of Object.entries(row.categories))groups[k]=(groups[k]||0)+v;
+  return selector+`<div class="line">${[7,30,365].map(d=>button("period",this.unit(d,"day"),d,this.period===d?"active":"")).join("")}</div>`+["cycles","hours","services","overdue","cost"].map(k=>{
+    const values=r.map(v=>v[k]),sum=values.reduce((a,b)=>a+b,0),max=Math.max(...values,1);
+    return `<article><header>${this.t(k)}<b>${k==="cost"?this.money(sum):sum.toLocaleString(this.locale,{maximumFractionDigits:2})}</b></header>
+    <div class="bars" style="gap:${r.length>30?0:2}px">${values.map((v,i)=>`<span title="${r[i].date} · ${v}" style="height:${v/max*100}%"></span>`).join("")}</div></article>`;
+   }).join("")+Object.entries(groups).map(([k,v])=>`<p>${esc(k||this.t("general"))} · ${this.money(v)}</p>`).join("");
+ }
+ menu(){return this.admin?["download","csv","import"].map(k=>button(k,this.t(k))).join(""):""}
+ content(tasks){
+  if(this.tab==="calendar")return this.calendar(tasks);
+  if(this.tab!=="tasks")return this.detailsView();
+  const rows=this.selected(tasks);this.visibleCount=rows.length;
+  return this.controls(tasks)+(rows.map(t=>this.row(t)).join("")||`<p class="muted">${this.t("empty")}</p>`)+this.footer(tasks)+`<div class="actions">${this.menu()}</div>`;
+ }
+ _render(){
+  if(!this._hass||!this._strings.tasks)return;
+  if(!this.shadowRoot){
+   const root=this.attachShadow({mode:"open"});
+   root.addEventListener("click",event=>{
+    const b=event.target.closest("[data-action]");
+    if(b)this.run(()=>this.act(b.dataset.action,b.dataset.id));
+   });
+   root.addEventListener("input",e=>this.onInput(e.target));
+   root.addEventListener("change",e=>this.onChange(e.target));
+   root.addEventListener("submit",e=>{e.preventDefault();this.run(()=>this.submit(e.target))});
+   root.addEventListener("keydown",e=>{if(e.key==="Escape"&&this.panel)this.close()});
   }
-
-  static getConfigElement() {
-    return document.createElement(EDITOR_TAG);
+  const tasks=this.tasks(),root=this.shadowRoot;
+  root.innerHTML=`<style>${css}</style><ha-card><div class="stack"><header><h2>${esc(this._config.title??(this.deviceName(this._deviceId(tasks))||this.t("tasks")))}</h2>${this.headerAction?.()||""}</header><div role="status" class="message">${esc(this.message)}</div>${this.panel?this.panel():this.navigation()+this.content(tasks)}</div></ha-card>`;
+  this.bindFields?.();
+ }
+ onInput(el){
+  if(el.dataset.filter==="search"){
+   this.filters.search=el.value;const pos=el.selectionStart;this._render();
+   const input=this.shadowRoot.querySelector('[data-filter=search]');input.focus();input.setSelectionRange(pos,pos);
   }
-
-  static getStubConfig() {
-    return { type: `custom:${CARD_TAG}` };
-  }
-
-  setConfig(config) {
-    if (config.entities && !Array.isArray(config.entities)) {
-      throw new Error("`entities` must be a list of entity ids");
-    }
-    this._config = {
-      show_counter: true,
-      show_progress: true,
-      ...config,
-    };
-    // The layout depends on the config, so rebuild from scratch.
-    this._built = false;
-    this._rows.clear();
-    this._counterLabel = null;
-    this._registry = null;
-    this.innerHTML = "";
-    if (this._hass) this.hass = this._hass;
-  }
-
-  set hass(hass) {
-    const old = this._hass;
-    this._hass = hass;
-    this.localize(hass);
-    if (this._registry !== hass.entities || !this._ids) {
-      this._registry = hass.entities;
-      this._ids = registryIds(hass, TASK_KEY);
-      this._counters = registryIds(hass, COUNTER_KEY);
-    } else if (old && this._ids.length && old.devices === hass.devices &&
-        old.language === hass.language && old.user === hass.user &&
-        [...(this._config.entities || this._ids), ...this._counters, this._config.counter_entity]
-          .every(id => old.states[id] === hass.states[id])) return;
-    this._render();
-  }
-
-  getCardSize() {
-    return 1 + Math.max(this._rows.size, 1);
-  }
-
-  /* ---------------------------------------------------------------- data */
-
-  /** Resolve which task sensors this card shows, in "most urgent first" order. */
-  _tasks() {
-    const hass = this._hass;
-    const registry = hass.entities || {};
-    let ids;
-
-    if (this._config.entities) {
-      ids = this._config.entities;
-    } else {
-      ids = this._ids;
-      if (!ids.length) ids = sniffedTaskIds(hass);
-      if (this._config.device) {
-        ids = ids.filter(
-          (id) => registry[id] && registry[id].device_id === this._config.device,
-        );
-      }
-    }
-
-    return ids
-      .map((id) => hass.states[id])
-      .filter(Boolean)
-      .sort((a, b) => {
-        const byStatus =
-          (STATUS_ORDER[a.state] ?? 9) - (STATUS_ORDER[b.state] ?? 9);
-        if (byStatus !== 0) return byStatus;
-        return (b.attributes.progress ?? 0) - (a.attributes.progress ?? 0);
-      });
-  }
-
-  /** Find the appliance-level cycle counter sitting on the same device. */
-  _counterEntity(tasks) {
-    if (this._config.counter_entity) return this._config.counter_entity;
-
-    const registry = this._hass.entities || {};
-    const deviceId = this._deviceId(tasks);
-    if (!deviceId) return null;
-
-    return (
-      this._counters.find(
-        (id) => registry[id] && registry[id].device_id === deviceId,
-      ) || null
-    );
-  }
-
-  /** The device this card is about, explicit or inferred from its tasks. */
-  _deviceId(tasks) {
-    if (this._config.device) return this._config.device;
-    const registry = this._hass.entities || {};
-    const first = tasks.length ? registry[tasks[0].entity_id] : null;
-    return first && tasks.every(t => registry[t.entity_id]?.device_id === first.device_id)
-      ? first.device_id : null;
-  }
-
-  _title(tasks) {
-    if (this._config.title !== undefined) return this._config.title;
-    const devices = this._hass.devices || {};
-    const deviceId = this._deviceId(tasks);
-    if (deviceId && devices[deviceId]) {
-      return devices[deviceId].name_by_user || devices[deviceId].name;
-    }
-    return this.t("tasks");
-  }
-
-  /* -------------------------------------------------------------- render */
-
-  _render() {
-    if (!this._hass) return;
-    const tasks = this._tasks();
-
-    if (!this._built) this._build();
-
-    this._titleEl.textContent = this._title(tasks);
-
-    const overdue = tasks.filter((task) => task.state === "overdue").length;
-    this._badgeEl.textContent = overdue
-      ? `${overdue} due`
-      : `${tasks.length} task${tasks.length === 1 ? "" : "s"}`;
-    this._badgeEl.className = `mt-badge ${overdue ? "overdue" : "ok"}`;
-
-    this._renderRows(tasks);
-    this._renderFooter(tasks);
-  }
-
-  _build() {
-    const card = document.createElement("ha-card");
-
-    const header = document.createElement("div");
-    header.className = "mt-header";
-    this._titleEl = document.createElement("div");
-    this._titleEl.className = "mt-title";
-    this._badgeEl = document.createElement("div");
-    header.append(this._titleEl, this._badgeEl);
-
-    this._listEl = document.createElement("div");
-    this._listEl.className = "mt-list";
-
-    this._footerEl = document.createElement("div");
-    this._footerEl.className = "mt-footer";
-
-    card.append(this._styles(), header, this._listEl, this._footerEl);
-    this.append(card);
-    this._built = true;
-  }
-
-  _renderRows(tasks) {
-    const seen = new Set();
-
-    if (!tasks.length) {
-      this._rows.clear();
-      this._listEl.textContent =
-        "No maintenance task found. Add an appliance and at least one task from " +
-        "Settings → Devices & services, or check that the integration loaded.";
-      this._listEl.className = "mt-list mt-empty";
-      return;
-    }
-    if (this._listEl.classList.contains("mt-empty")) this._listEl.textContent = "";
-    this._listEl.className = "mt-list";
-
-    tasks.forEach((task, index) => {
-      seen.add(task.entity_id);
-      let row = this._rows.get(task.entity_id);
-      if (!row) {
-        row = this._buildRow(task.entity_id);
-        this._rows.set(task.entity_id, row);
-      }
-      // Keep the DOM in the urgency order computed above.
-      if (this._listEl.children[index] !== row.root) {
-        this._listEl.insertBefore(row.root, this._listEl.children[index] || null);
-      }
-      this._updateRow(row, task);
-    });
-
-    for (const [entityId, row] of this._rows) {
-      if (!seen.has(entityId)) {
-        row.root.remove();
-        this._rows.delete(entityId);
-      }
-    }
-  }
-
-  _buildRow(entityId) {
-    const root = document.createElement("div");
-    root.className = "mt-row";
-
-    const top = document.createElement("div");
-    top.className = "mt-row-top";
-
-    const name = document.createElement("button");
-    name.className = "mt-name";
-    name.type = "button";
-    name.addEventListener("click", () => this._showMore(entityId));
-
-    const status = document.createElement("span");
-    status.className = "mt-status";
-
-    const action = document.createElement("button");
-    action.className = "mt-action";
-    action.type = "button";
-    action.title = this.t("done");
-    action.innerHTML = wrenchIcon();
-    action.addEventListener("click", () => this._markServiced(entityId));
-
-    top.append(name, status, action);
-
-    const bar = document.createElement("div");
-    bar.className = "mt-bar";
-    const fill = document.createElement("div");
-    fill.className = "mt-bar-fill";
-    bar.append(fill);
-
-    const meta = document.createElement("div");
-    meta.className = "mt-meta";
-
-    root.append(top, bar, meta);
-    if (!this._config.show_progress) bar.style.display = "none";
-
-    return { root, name, status, action, fill, bar, meta };
-  }
-
-  /** Name to show when the entity is unavailable and carries no attributes. */
-  _entityName(entityId) {
-    const entry = (this._hass.entities || {})[entityId];
-    const state = this._hass.states[entityId];
-    return (
-      (entry && entry.name) ||
-      (state && state.attributes.friendly_name) ||
-      entityId
-    );
-  }
-
-  _updateRow(row, task) {
-    const attrs = task.attributes;
-    const unavailable = isUnavailable(task);
-    const tone = unavailable ? "unavailable" : task.state;
-
-    row.name.textContent = attrs.task || this._entityName(task.entity_id);
-    row.status.textContent = this.t(task.state);
-    row.status.className = `mt-status ${tone}`;
-    row.root.className = `mt-row ${tone}`;
-    row.action.disabled = unavailable;
-
-    const progress = unavailable
-      ? 0
-      : Math.max(0, Math.min(attrs.progress ?? 0, 100));
-    row.fill.style.width = `${progress}%`;
-    row.fill.className = `mt-bar-fill ${tone}`;
-
-    if (unavailable) {
-      row.meta.textContent = "Entity unavailable — check the Home Assistant log";
-      return;
-    }
-
-    const remaining = remainingLabel(attrs);
-    const serviced = `serviced ${relativeDate(attrs.last_service)}`;
-    row.meta.textContent = remaining ? `${remaining} · ${serviced}` : serviced;
-  }
-
-  _renderFooter(tasks) {
-    if (!this._config.show_counter) {
-      this._footerEl.style.display = "none";
-      return;
-    }
-
-    const counterId = this._counterEntity(tasks);
-    const counter = counterId ? this._hass.states[counterId] : null;
-    if (!counter) {
-      this._footerEl.style.display = "none";
-      return;
-    }
-    this._footerEl.style.display = "";
-
-    if (!this._counterLabel) {
-      this._counterLabel = document.createElement("div");
-      this._counterLabel.className = "mt-counter";
-      this._counterButton = document.createElement("button");
-      this._counterButton.className = "mt-add";
-      this._counterButton.type = "button";
-      this._counterButton.textContent = "+1 cycle";
-      this._footerEl.append(this._counterLabel, this._counterButton);
-    }
-
-    this._counterButton.disabled = isUnavailable(counter);
-    this._counterButton.onclick = () =>
-      this._hass.callService(
-        "appliance_care",
-        "add_cycles",
-        { count: 1 },
-        { entity_id: counter.entity_id },
-      );
-
-    const running = counter.attributes.cycle_in_progress;
-    this._counterLabel.textContent = running
-      ? `${counter.state} cycles · running`
-      : `${counter.state} cycles`;
-  }
-
-  /* -------------------------------------------------------------- actions */
-
-  _markServiced(entityId) {
-    this._hass.callService("appliance_care", "mark_serviced", {}, {
-      entity_id: entityId,
-    });
-  }
-
-  _showMore(entityId) {
-    this.dispatchEvent(
-      new CustomEvent("hass-more-info", {
-        detail: { entityId },
-        bubbles: true,
-        composed: true,
-      }),
-    );
-  }
-
-  _styles() {
-    const style = document.createElement("style");
-    style.textContent = `
-      ha-card { padding: 16px; }
-      .mt-header {
-        display: flex; align-items: center; justify-content: space-between;
-        gap: 12px; margin-bottom: 12px;
-      }
-      .mt-title {
-        font-size: 1.25rem; font-weight: 500; color: var(--primary-text-color);
-        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      }
-      .mt-badge {
-        flex: none; font-size: .75rem; font-weight: 600; padding: 3px 10px;
-        border-radius: 12px; color: var(--text-primary-color, #fff);
-      }
-      .mt-badge.ok { background: var(--success-color, #43a047); }
-      .mt-badge.overdue { background: var(--error-color, #db4437); }
-
-      .mt-list { display: flex; flex-direction: column; gap: 14px; }
-      .mt-empty { color: var(--secondary-text-color); font-size: .9rem; }
-
-      .mt-row-top { display: flex; align-items: center; gap: 8px; }
-      .mt-name {
-        flex: 1; min-width: 0; text-align: left; background: none; border: none;
-        padding: 0; font: inherit; font-size: .95rem; cursor: pointer;
-        color: var(--primary-text-color);
-        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      }
-      .mt-name:hover { color: var(--primary-color); }
-
-      .mt-status {
-        flex: none; font-size: .7rem; font-weight: 600; text-transform: uppercase;
-        letter-spacing: .04em;
-      }
-      .mt-status.ok { color: var(--secondary-text-color); }
-      .mt-status.due_soon { color: var(--warning-color, #ffa600); }
-      .mt-status.overdue { color: var(--error-color, #db4437); }
-      .mt-status.unavailable, .mt-status.unknown {
-        color: var(--disabled-text-color, #8c96a5);
-      }
-
-      .mt-action {
-        flex: none; display: grid; place-items: center; width: 32px; height: 32px;
-        border: none; border-radius: 50%; cursor: pointer; background: none;
-        color: var(--secondary-text-color);
-      }
-      .mt-action:hover:not(:disabled) {
-        background: var(--divider-color); color: var(--primary-text-color);
-      }
-      .mt-action:disabled { opacity: .35; cursor: default; }
-      .mt-action svg { width: 20px; height: 20px; fill: currentColor; }
-
-      .mt-bar {
-        height: 6px; margin-top: 6px; border-radius: 3px; overflow: hidden;
-        background: var(--divider-color);
-      }
-      .mt-bar-fill {
-        height: 100%; border-radius: 3px; transition: width .3s ease;
-        background: var(--success-color, #43a047);
-      }
-      .mt-bar-fill.due_soon { background: var(--warning-color, #ffa600); }
-      .mt-bar-fill.overdue { background: var(--error-color, #db4437); }
-      .mt-bar-fill.unavailable, .mt-bar-fill.unknown { background: none; }
-
-      .mt-meta {
-        margin-top: 4px; font-size: .75rem; color: var(--secondary-text-color);
-      }
-
-      .mt-footer {
-        display: flex; align-items: center; justify-content: space-between;
-        gap: 12px; margin-top: 16px; padding-top: 12px;
-        border-top: 1px solid var(--divider-color);
-      }
-      .mt-counter { font-size: .8rem; color: var(--secondary-text-color); }
-      .mt-add {
-        font: inherit; font-size: .8rem; font-weight: 500; cursor: pointer;
-        padding: 6px 14px; border-radius: 18px; background: none;
-        border: 1px solid var(--divider-color); color: var(--primary-color);
-      }
-      .mt-add:hover { background: var(--divider-color); }
-    `;
-    return style;
-  }
-}
-
-function wrenchIcon() {
-  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z"/></svg>`;
-}
-
-/* ----------------------------------------------------------- config editor */
-
-class MaintenanceTrackerCardEditor extends Localized {
-  setConfig(config) {
-    this._config = config;
-    this._render();
-  }
-
-  set hass(hass) {
-    this._hass = hass;
-    this.localize(hass);
-    this._render();
-  }
-
-  _render() {
-    if (!this._hass || !this._config) return;
-
-    if (!this._form) {
-      this._form = document.createElement("ha-form");
-      this._form.computeLabel = schema => this.t(schema.name);
-      this._form.addEventListener("value-changed", (event) => {
-        this.dispatchEvent(
-          new CustomEvent("config-changed", {
-            detail: { config: event.detail.value },
-            bubbles: true,
-            composed: true,
-          }),
-        );
-      });
-      this.append(this._form);
-    }
-
-    this._form.hass = this._hass;
-    this._form.data = this._config;
-    this._form.schema = [
-      { name: "title", selector: { text: {} } },
-      {
-        name: "device",
-        selector: { device: { integration: "appliance_care" } },
-      },
-      { name: "show_progress", selector: { boolean: {} } },
-      { name: "show_counter", selector: { boolean: {} } },
-    ];
-  }
-}
-
-if (!customElements.get(CARD_TAG)) {
-  customElements.define(CARD_TAG, MaintenanceTrackerCard);
-}
-if (!customElements.get(EDITOR_TAG)) {
-  customElements.define(EDITOR_TAG, MaintenanceTrackerCardEditor);
-}
-
-window.customCards = window.customCards || [];
-if (!window.customCards.some((card) => card.type === CARD_TAG)) {
-  window.customCards.push({
-    type: CARD_TAG,
-    name: "Appliance Care",
-    description: "Maintenance tasks of an appliance, with progress and a reset button.",
-    preview: true,
-    documentationURL: "https://github.com/rayman223/ha-maintenance-tracker",
+  if(el.dataset.view==="query")this.query=el.value;
+  this.preview?.(el);
+ }
+ onChange(el){
+  if(el.dataset.filter&&el.dataset.filter!=="search"){this.filters[el.dataset.filter]=el.value;this._render()}
+  if(el.dataset.view==="appliance"){this.appliance=el.value;this.offset=0;this.run(()=>this.details())}
+  if(el.type==="file"&&el.files[0])this.run(async()=>{
+   this.documentData=JSON.parse(await el.files[0].text());
+   this.previewRows=await this.rpc("preview",{document:this.documentData,group:this.t("general")});
+   this._render();
   });
+  this.changedField?.(el);
+ }
+ async run(fn){
+  if(this.busy)return;this.busy=true;this.message="";
+  const status=this.shadowRoot.querySelector('[role=status]');status.textContent=this.t("loading");
+  try{await fn();if(status.isConnected)status.textContent=this.message||""}
+  catch(error){const target=this.shadowRoot.querySelector('[role=status]');target.classList.add("error");target.textContent=this.t(error.code==="invalid_data"?"invalid":"error");}
+  finally{this.busy=false}
+ }
+ close(saved=false){this.panel=null;this.message=saved?this.t("saved"):"";this._render()}
+ async act(action,id){
+  switch(action){
+   case "info":this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:id},bubbles:true,composed:true}));return;
+   case "state":this.filters.state=this.filters.state===id?"":id;break;
+   case "tab":this.tab=id;this.offset=0;this.result=null;if(["statistics","journal"].includes(id))return this.details();break;
+   case "period":this.period=+id;return this.details();
+   case "refresh":this.offset=0;return this.details();
+   case "page":this.offset+=Number(id);return this.details();
+   case "month":this.month+=Number(id);break;
+   case "cancel":return this.close();
+   case "cycle":await this._hass.callService(PLATFORM,"add_cycles",{count:1},{entity_id:id});return this.close(true);
+   case "done":if(this.serviceDialog)return this.serviceDialog(id);await this._hass.callService(PLATFORM,"mark_serviced",{},{entity_id:id});return this.close(true);
+   case "download":case "csv":{
+    const data=await this.rpc("export");
+    if(action==="download")download("appliance-care.json",JSON.stringify(data,null,2),"application/json");
+    else {
+     const cols=["appliance","name","date","cycles","hours","part","note","cost","currency"];
+     const rows=[cols];
+     for(const a of data.appliances)for(const task of a.tasks)for(const record of task.state.history)rows.push([a.name,task.name,...cols.slice(2).map(k=>record[k])]);
+     download("appliance-care.csv",rows.map(r=>r.map(csvCell).join(",")).join("\r\n"),"text/csv");
+    }return;
+   }
+   case "import":
+    this.previewRows=null;
+    this.panel=()=>`<input type="file" accept=".json">${(this.previewRows||[]).map((a,i)=>`<label><input type="checkbox" data-index="${i}" ${a.duplicate?"disabled":"checked"}>${esc(a.name)} (${a.count}) ${a.duplicate?this.t("exists"):""}</label>`).join("")}<footer>${button("cancel",this.t("cancel"))}${this.previewRows?button("restore",this.t("restore")):""}</footer>`;break;
+   case "restore":{
+    const selected=[...this.shadowRoot.querySelectorAll("[data-index]:checked")].map(e=>this.previewRows[e.dataset.index].name);
+    if(!selected.length)throw Error();
+    await this.rpc("restore",{selected,document:this.documentData,group:this.t("general")});return this.close(true);
+   }
+   default:return this.extra?.(action,id);
+  }
+  this._render();
+ }
 }
-
-console.info(
-  `%c APPLIANCE-CARE-CARD %c ${VERSION} `,
-  "color:#fff;background:#03a9f4;font-weight:700",
-  "color:#03a9f4;background:#fff;font-weight:700",
-);
+class Editor extends Localized {
+ setConfig(config){this.config=config;this._render()}
+ set hass(hass){this._hass=hass;this.localize(hass);if(this.form)this.form.hass=hass}
+ _render(){
+  if(!this._hass||!this.config||!this._strings.tasks)return;
+  if(!this.form){
+   this.form=document.createElement("ha-form");
+   this.form.addEventListener("value-changed",e=>this.dispatchEvent(new CustomEvent("config-changed",{detail:{config:{...this.config,...e.detail.value}},bubbles:true,composed:true})));
+   this.append(this.form);
+  }
+  this.form.computeLabel=field=>this.t(field.name==="device"?"appliance":field.name);
+  this.form.hass=this._hass;this.form.data=this.config;
+  this.form.schema=[{name:"title",selector:{text:{}}},{name:"device",selector:{device:{integration:PLATFORM}}},...["show_progress","show_counter"].map(name=>({name,selector:{boolean:{}}}))];
+ }
+}
+if(!customElements.get(CARD_TAG))customElements.define(CARD_TAG,ApplianceCard);
+if(!customElements.get(EDITOR_TAG))customElements.define(EDITOR_TAG,Editor);
+window.customCards=window.customCards||[];
+if(!window.customCards.some(card=>card.type===CARD_TAG))window.customCards.push({type:CARD_TAG,name:"Appliance Care",preview:true,documentationURL:"https://github.com/Rayman223/ha-maintenance-tracker"});
