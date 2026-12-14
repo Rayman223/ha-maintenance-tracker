@@ -138,3 +138,37 @@ def test_forecast_chooses_nearest_deadline():
     )
     assert next_due(progress, (0, 0), now) == (now + timedelta(days=30), False)
     assert next_due(progress, (2, 0), now) == (now + timedelta(days=5), True)
+
+
+async def test_local_calendar_fall_back(hass):
+    """A one-day task stays on Monday when Sunday lasts 25 hours."""
+    from datetime import UTC, datetime
+    from zoneinfo import ZoneInfo
+
+    from custom_components.appliance_care.models import next_due
+
+    zone = ZoneInfo("Europe/Brussels")
+    await hass.config.async_set_time_zone("Europe/Brussels")
+    start = datetime(2026, 10, 25, tzinfo=zone).astimezone(UTC)
+    now = start + timedelta(days=1)
+    task = TaskState(last_service=start)
+    limits = TaskLimits(days=1)
+    progress = compute_progress(ApplianceState(), task, limits, now)
+    assert not progress.is_overdue
+    expected = now + timedelta(hours=1)
+    assert next_due(progress, (0, 0), now) == (expected, False)
+    assert compute_progress(ApplianceState(), task, limits, expected).is_overdue
+
+
+async def test_task_does_not_reopen_during_repeated_hour(hass):
+    """The second 02:15 must stay overdue after the first 02:30 deadline."""
+    from datetime import UTC, datetime
+    from zoneinfo import ZoneInfo
+
+    zone = ZoneInfo("Europe/Brussels")
+    await hass.config.async_set_time_zone("Europe/Brussels")
+    start = datetime(2026, 10, 24, 2, 30, tzinfo=zone).astimezone(UTC)
+    now = datetime(2026, 10, 25, 2, 15, tzinfo=zone, fold=1).astimezone(UTC)
+    assert compute_progress(
+        ApplianceState(), TaskState(last_service=start), TaskLimits(days=1), now
+    ).is_overdue
