@@ -22,3 +22,86 @@ test("localization follows runtime language and falls back by key",async()=>{
   await card.localize({language:"zz"});
   assert.equal(card.t("tasks"),"Tasks");
 });
+test("locally filters user text without treating it as markup",()=>{
+ const card=new Card();
+ card._hass={entities:{},devices:{},config:{time_zone:"Europe/Brussels"}};
+ card.locale="fr-BE";
+ card._strings=JSON.parse(readFileSync("custom_components/appliance_care/frontend/translations/fr.json","utf8"));
+ const task={entity_id:"sensor.x",state:"ok",attributes:{task:"<img> Filtre",category:"Cuisine",days_remaining:2,days_limit:30}};
+ card.filters={search:"filtre",category:"Cuisine"};
+ assert.equal(card.selected([task]).length,1);
+ assert.ok(card.row(task).includes("&lt;img&gt;"));
+ assert.equal(card.hint(task),"Encore 2 jours");
+});
+
+
+test("calendar uses the configured timezone at month boundaries", () => {
+  const c = new Card();
+  c._hass = { config: { time_zone: "Europe/Brussels" } };
+  c.dateInput = () => "2026-04-01";
+  c.locale = "en";
+  const event = {
+    attributes: { next_due: "2026-03-31T22:30:00Z", task: "Filter" },
+  };
+  assert.match(c.calendar([event]), /Filter/);
+  c.month = -1;
+  assert.doesNotMatch(c.calendar([event]), /Filter/);
+});
+
+
+test("only task sensors can be actionable and statuses are plain text", () => {
+  const card = new Card();
+  const id = "sensor.counter";
+  card.setConfig({ entities: [id] });
+  const state = {entity_id:id, state:"<b>other</b>", attributes:{}};
+  card._hass = {
+    entities: {[id]: {platform:"appliance_care", translation_key:"cycles"}},
+    states: {[id]:state}, config: {time_zone:"Europe/Brussels"},
+  };
+  assert.equal(card.tasks().length, 0);
+  assert.doesNotMatch(card.row(state), /<b>other/);
+  card._hass.entities[id].translation_key = "task_status";
+  state.state = "unavailable";
+  assert.equal(card.tasks().length, 1);
+});
+
+test("a failed file selection invalidates the previously approved import", async () => {
+  const card = new Card();
+  card._render = () => {};
+  card.rpc = async () => [{name:"First"}];
+  await card.previewImport({text: async () => "{}"});
+  assert.equal(card.previewRows.length, 1);
+  await assert.rejects(card.previewImport({text: async () => "invalid"}));
+  assert.equal(card.previewRows, null);
+  assert.equal(card.documentData, null);
+});
+
+
+test("losing admin rights clears the open journal and backup", () => {
+  const c = new Card();
+  c.setConfig({});
+  c._render = () => {};
+  c.localize = () => {};
+  c._hass = {user:{id:"user",is_admin:true}};
+  c.tab = "journal";
+  c.result = {rows:[{}]};
+  c.documentData = {appliances:[]};
+  c.panel = () => "private";
+  c.hass = {user:{id:"user",is_admin:false},entities:{},states:{}};
+  assert.equal(c.result, null);
+  assert.equal(c.panel, null);
+  assert.equal(c.documentData, null);
+  assert.equal(c.tab, "tasks");
+});
+
+
+test("an old admin response cannot repopulate a different session", async () => {
+  const c = new Card();
+  c._hass = {
+    user: { id: "first", is_admin: true },
+    callWS: async () => ({ appliances: [] }),
+  };
+  const pending = c.rpc("export");
+  c._hass = {user:{id:"next", is_admin:true}};
+  await assert.rejects(pending);
+});
