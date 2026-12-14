@@ -180,7 +180,13 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 self.hass, [source], self._async_source_changed
             )
         )
-        self.config_entry.async_on_unload(self._async_stop_timers)
+        self.config_entry.async_on_unload(self._async_pause_detection)
+
+    def _async_pause_detection(self) -> None:
+        """Save the partial minute of active usage when reloading."""
+        if self._cancel_tick is not None:
+            self._async_accumulate_runtime()
+        self._async_stop_timers()
 
     def _async_stop_timers(self) -> None:
         """Cancel the runtime tick and the idle debounce."""
@@ -193,7 +199,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     async def async_shutdown(self) -> None:
         """Flush counters to disk before going away."""
-        self._async_stop_timers()
+        self._async_pause_detection()
         await self._async_save(immediate=True)
         await super().async_shutdown()
 
@@ -383,7 +389,11 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             self._discard_cycle()
             return
 
-        if self._is_active(self.hass.states.get(source)):
+        active = self._is_active(self.hass.states.get(source))
+        if active is None:
+            # Wait for the first reliable reading without counting downtime.
+            return
+        if active:
             # Still running. The downtime itself is not credited as runtime,
             # since there is no way to know the appliance stayed on.
             appliance.last_tick = dt_util.utcnow()
@@ -397,6 +407,10 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         """React to the source entity, driving the cycle state machine."""
         active = self._is_active(event.data["new_state"])
         if active is None:
+            if self._cancel_tick is not None:
+                self._async_accumulate_runtime()
+            self._async_stop_timers()
+            await self._async_save()
             return
 
         if active:
@@ -419,18 +433,22 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             appliance.cycle_runtime = 0.0
             _LOGGER.debug("%s: cycle started", self.config_entry.title)
 
-        self._async_schedule_tick()
+        if self._cancel_tick is None:
+            appliance.last_tick = dt_util.utcnow()
+            self._async_schedule_tick()
+            await self._async_commit()
 
     async def _async_on_inactive(self) -> None:
         """Account the runtime so far and arm the end-of-cycle debounce."""
         if self._state.appliance.active_since is None or self._cancel_idle is not None:
             return
 
-        self._async_accumulate_runtime()
         if self._cancel_tick is not None:
+            self._async_accumulate_runtime()
             self._cancel_tick()
             self._cancel_tick = None
 
+        await self._async_save()
         self._cancel_idle = async_call_later(
             self.hass, self._idle_debounce, self._async_idle_elapsed
         )
@@ -491,7 +509,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             return
 
         ended_at = ended_at or dt_util.utcnow()
-        duration = (ended_at - started_at).total_seconds()
+        duration = appliance.cycle_runtime
 
         if duration < self._min_active_duration:
             _LOGGER.debug(

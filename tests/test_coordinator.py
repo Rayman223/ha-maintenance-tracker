@@ -198,7 +198,7 @@ async def test_pause_does_not_split_a_cycle(
 
     assert coordinator.data.appliance.cycles == 1
     # The 60 s pause is not credited as runtime.
-    assert coordinator.data.appliance.runtime == pytest.approx(3600, abs=120)
+    assert coordinator.data.appliance.runtime == pytest.approx(3600, abs=1)
 
 
 async def test_unavailable_source_does_not_end_a_cycle(
@@ -292,3 +292,37 @@ async def test_mark_serviced_accepts_a_naive_datetime(
     assert (
         hass.states.get("sensor.washing_machine_clean_the_drum").state != "unavailable"
     )
+
+
+async def test_restart_unknown_source(
+    hass, detecting_entry, freezer, setup_integration, source_entity
+):
+    """Wait for a reliable sample and exclude the offline interval."""
+    await setup_integration(detecting_entry)
+    hass.states.async_set(source_entity, "50")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 180)
+    hass.states.async_set(source_entity, "unavailable")
+    await hass.async_block_till_done()
+    await hass.config_entries.async_reload(detecting_entry.entry_id)
+    await _advance(hass, freezer, 3600)
+    hass.states.async_set(source_entity, "50")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 60)
+    hass.states.async_set(source_entity, "0")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 200)
+    state = detecting_entry.runtime_data.data.appliance
+    assert (state.cycles, state.runtime) == (0, 0)
+
+
+async def test_reload_credits_partial_minute(
+    hass, detecting_entry, freezer, setup_integration, source_entity
+):
+    """Adding a task during a wash must not lose partial intervals."""
+    await setup_integration(detecting_entry)
+    hass.states.async_set(source_entity, "50")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 35)
+    await hass.config_entries.async_reload(detecting_entry.entry_id)
+    assert detecting_entry.runtime_data.data.appliance.runtime == 35
