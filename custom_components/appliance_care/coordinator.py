@@ -256,6 +256,9 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         changed = False
         for subentry_id, progress in self._state.progress.items():
             task = self._state.tasks[subentry_id]
+            if task.usage_due != progress.usage_due:
+                task.usage_due = progress.usage_due
+                changed = True
             if progress.status == STATUS_OVERDUE and not task.notified:
                 task.notified = True
                 changed = True
@@ -418,6 +421,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         )
         task.baseline_cycles = self._state.appliance.cycles
         task.baseline_runtime = self._state.appliance.runtime
+        task.usage_due = None
         task.last_service = when
         task.service_count += 1
         task.last_note = note

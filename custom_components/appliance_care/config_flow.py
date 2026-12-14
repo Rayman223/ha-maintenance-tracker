@@ -137,7 +137,7 @@ def _task_schema(defaults: dict[str, Any]) -> vol.Schema:
     """Build the maintenance task schema, pre-filled with current values."""
     optional_count = selector.NumberSelector(
         selector.NumberSelectorConfig(
-            min=0, step=1, mode=selector.NumberSelectorMode.BOX
+            min=0, max=1000000, step=1, mode=selector.NumberSelectorMode.BOX
         )
     )
     return vol.Schema(
@@ -153,7 +153,8 @@ def _task_schema(defaults: dict[str, Any]) -> vol.Schema:
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(
                     min=0,
-                    step=0.5,
+                    max=1000000,
+                    step=0.01,
                     unit_of_measurement="h",
                     mode=selector.NumberSelectorMode.BOX,
                 )
@@ -182,6 +183,11 @@ def _task_schema(defaults: dict[str, Any]) -> vol.Schema:
 
 def _validate_task(user_input: dict[str, Any]) -> dict[str, str]:
     """Reject a task that would never become due."""
+    if any(
+        not float(user_input.get(key, 0)).is_integer()
+        for key in (CONF_LIMIT_CYCLES, CONF_LIMIT_DAYS)
+    ):
+        return {"base": "whole_limits"}
     if not any(
         user_input.get(key)
         for key in (CONF_LIMIT_CYCLES, CONF_LIMIT_HOURS, CONF_LIMIT_DAYS)
