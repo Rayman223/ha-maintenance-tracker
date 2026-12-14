@@ -377,3 +377,104 @@ async def test_action_and_replay(hass, manual_entry, setup_integration, freezer)
         hass.bus.async_fire("mobile_app_notification_action", action)
     await hass.async_block_till_done()
     assert task.service_count == 1
+
+
+async def test_reload_credits_partial_minute(
+    hass, detecting_entry, freezer, setup_integration, source_entity
+):
+    """Adding a task during a wash must not lose partial intervals."""
+    await setup_integration(detecting_entry)
+    hass.states.async_set(source_entity, "50")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 35)
+    await hass.config_entries.async_reload(detecting_entry.entry_id)
+    assert detecting_entry.runtime_data.data.appliance.runtime == 35
+
+
+async def test_usage_due_date_is_stable(hass, manual_entry, setup_integration, freezer):
+    """The compact visibility window counts from the first overdue day."""
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    await c.async_add_cycles(30)
+    key = _only_task(manual_entry)
+    deadline = c.data.progress[key].usage_due
+    assert deadline is not None
+    freezer.tick(timedelta(days=7))
+    await hass.config_entries.async_reload(manual_entry.entry_id)
+    c = manual_entry.runtime_data
+    assert c.data.progress[key].usage_due == deadline
+    await c.async_mark_serviced(key)
+    assert c.data.progress[key].usage_due is None
+
+
+async def test_snooze_before_due(hass, manual_entry, setup_integration, freezer):
+    """Manual snooze survives disabled prealerts and crossing the limit."""
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    await c.async_set_cycles(27)
+    key = _only_task(manual_entry)
+    await c.async_snooze(key)
+    await c.async_set_cycles(30)
+    task = c.data.tasks[key]
+    assert task.snooze_until
+    assert not task.token
+    freezer.tick(timedelta(days=2))
+    await c.async_refresh()
+    assert task.token
+    assert task.snooze_until is None
+
+
+async def test_late_notification_target(hass, manual_entry, setup_integration):
+    """Retry a missing phone without notifying a working phone twice."""
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    calls = []
+
+    async def receive(call):
+        calls.append(call.service)
+
+    hass.services.async_register("notify", "first", receive)
+    c.reminders["targets"] = ["first", "second"]
+    await c.async_set_cycles(30)
+    assert calls == ["first"]
+    await hass.config_entries.async_reload(manual_entry.entry_id)
+    hass.services.async_register("notify", "second", receive)
+    await manual_entry.runtime_data.async_refresh()
+    await manual_entry.runtime_data.async_refresh()
+    assert calls == ["first", "second"]
+
+
+async def test_read_only_mobile_event(
+    hass, manual_entry, setup_integration, hass_read_only_user
+):
+    """A Companion action cannot bypass task sensor permissions."""
+    from homeassistant.core import Context
+
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    await c.async_set_cycles(30)
+    task = c.data.tasks[_only_task(manual_entry)]
+    hass.bus.async_fire(
+        "mobile_app_notification_action",
+        {"action": f"appliance_care_{task.token}_done"},
+        context=Context(user_id=hass_read_only_user.id),
+    )
+    await hass.async_block_till_done()
+    assert task.service_count == 0
+
+
+async def test_manual_early_reminder_keeps_actions(
+    manual_entry, setup_integration, freezer
+):
+    """An explicit reminder stays usable until acknowledged or superseded."""
+    await setup_integration(manual_entry)
+    coordinator = manual_entry.runtime_data
+    await coordinator.async_set_cycles(27)
+    key = _only_task(manual_entry)
+    await coordinator.async_snooze(key)
+    freezer.tick(timedelta(days=2))
+    await coordinator.async_refresh()
+    token = coordinator.data.tasks[key].token
+    assert token
+    await coordinator.async_refresh()
+    assert coordinator.data.tasks[key].token == token

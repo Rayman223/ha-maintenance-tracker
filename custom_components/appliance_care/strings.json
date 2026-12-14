@@ -118,6 +118,7 @@
         }
       },
       "error": {
+        "whole_limits": "Use whole numbers for days and cycles.",
         "no_limit": "Set at least one limit, otherwise the task can never fall due."
       },
       "abort": {
