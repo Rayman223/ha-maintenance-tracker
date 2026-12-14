@@ -356,3 +356,15 @@ async def test_daily_usage(manual_entry, setup_integration, freezer):
     assert c.usage_rates() == (1, 2)
     assert c.statistics(7)[0]["cost"] == 10
     assert len(c.statistics(365)) == 365
+
+
+async def test_reload_credits_partial_minute(
+    hass, detecting_entry, freezer, setup_integration, source_entity
+):
+    """Adding a task during a wash must not lose partial intervals."""
+    await setup_integration(detecting_entry)
+    hass.states.async_set(source_entity, "50")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 35)
+    await hass.config_entries.async_reload(detecting_entry.entry_id)
+    assert detecting_entry.runtime_data.data.appliance.runtime == 35
