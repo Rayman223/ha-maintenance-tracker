@@ -137,7 +137,7 @@ def _task_schema(defaults: dict[str, Any]) -> vol.Schema:
     """Build the maintenance task schema, pre-filled with current values."""
     optional_count = selector.NumberSelector(
         selector.NumberSelectorConfig(
-            min=0, step=1, mode=selector.NumberSelectorMode.BOX
+            min=0, max=1000000, step=1, mode=selector.NumberSelectorMode.BOX
         )
     )
     return vol.Schema(
@@ -153,7 +153,8 @@ def _task_schema(defaults: dict[str, Any]) -> vol.Schema:
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(
                     min=0,
-                    step=0.5,
+                    max=1000000,
+                    step=0.01,
                     unit_of_measurement="h",
                     mode=selector.NumberSelectorMode.BOX,
                 )
@@ -182,8 +183,13 @@ def _task_schema(defaults: dict[str, Any]) -> vol.Schema:
 
 def _validate_task(user_input: dict[str, Any]) -> dict[str, str]:
     """Reject a task that would never become due."""
-    if not user_input.get(CONF_NAME, "").strip():
+    if not 1 <= len(user_input.get(CONF_NAME, "").strip()) <= 150:
         return {"base": "no_name"}
+    if any(
+        not float(user_input.get(key, 0)).is_integer()
+        for key in (CONF_LIMIT_CYCLES, CONF_LIMIT_DAYS)
+    ):
+        return {"base": "whole_limits"}
     if not any(
         user_input.get(key)
         for key in (CONF_LIMIT_CYCLES, CONF_LIMIT_HOURS, CONF_LIMIT_DAYS)
@@ -206,6 +212,9 @@ class MaintenanceTrackerConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Name the appliance and pick how its cycles are counted."""
         if user_input is not None:
+            user_input[CONF_NAME] = user_input[CONF_NAME].strip()
+            if not 1 <= len(user_input[CONF_NAME]) <= 150:
+                return self.async_abort(reason="no_name")
             self._async_abort_entries_match({CONF_NAME: user_input[CONF_NAME]})
             self._appliance = user_input
             if user_input[CONF_DETECTION_MODE] == DETECTION_MODE_NONE:

@@ -9,7 +9,7 @@ makes "mark as serviced" a baseline update rather than a destructive reset.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Self
 
 from homeassistant.util import dt as dt_util
@@ -104,6 +104,8 @@ class TaskState:
     service_count: int = 0
     last_note: str | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
+    usage_due: datetime | None = None
+    sent_targets: set[str] = field(default_factory=set)
     alert: str = ""
     snooze_until: datetime | None = None
     token: str = ""
@@ -120,6 +122,8 @@ class TaskState:
             service_count=int(data.get("service_count", 0)),
             last_note=data.get("last_note"),
             history=list(data.get("history", [])),
+            usage_due=_parse_dt(data.get("usage_due")),
+            sent_targets=set(data.get("sent_targets", [])),
             alert=data.get("alert", "overdue" if data.get("notified") else ""),
             snooze_until=_parse_dt(data.get("snooze_until")),
             token=data.get("token", ""),
@@ -135,6 +139,8 @@ class TaskState:
             "service_count": self.service_count,
             "last_note": self.last_note,
             "history": list(self.history),
+            "usage_due": _dump_dt(self.usage_due),
+            "sent_targets": sorted(self.sent_targets),
             "alert": self.alert,
             "snooze_until": _dump_dt(self.snooze_until),
             "token": self.token,
@@ -193,6 +199,7 @@ class TaskProgress:
     last_service: datetime | None
     service_count: int
     last_note: str | None
+    usage_due: datetime | None
 
     @property
     def is_overdue(self) -> bool:
@@ -233,10 +240,16 @@ def compute_progress(
 
     days_since: float | None = None
     if task.last_service is not None:
-        # Last line of defence: a naive timestamp reaching this subtraction
-        # raises, and a raising refresh takes every entity down with it.
-        last_service = dt_util.as_utc(task.last_service)
-        days_since = max((now - last_service).total_seconds(), 0.0) / 86400
+        # Measure a local calendar day between successive anniversaries.
+        # Using UTC within that day avoids going backwards in a repeated hour.
+        start = dt_util.as_local(task.last_service)
+        days = max(0, (dt_util.as_local(now).date() - start.date()).days)
+        current = dt_util.as_utc(start + timedelta(days=days))
+        if days and current > now:
+            days -= 1
+            current = dt_util.as_utc(start + timedelta(days=days))
+        following = dt_util.as_utc(start + timedelta(days=days + 1))
+        days_since = max(0.0, days + (now - current) / (following - current))
 
     ratios: list[float] = []
     if limits.cycles:
@@ -245,6 +258,12 @@ def compute_progress(
         ratios.append(hours_since / limits.hours)
     if limits.days and days_since is not None:
         ratios.append(days_since / limits.days)
+
+    usage_due = None
+    if (limits.cycles and cycles_since >= limits.cycles) or (
+        limits.hours and hours_since >= limits.hours
+    ):
+        usage_due = task.usage_due or now
 
     # The task is driven by whichever limit is closest to being reached.
     ratio = max(ratios) if ratios else 0.0
@@ -279,6 +298,7 @@ def compute_progress(
         last_service=task.last_service,
         service_count=task.service_count,
         last_note=task.last_note,
+        usage_due=usage_due,
     )
 
 
@@ -295,12 +315,16 @@ def next_due(
     progress: TaskProgress, rates: tuple[float, float], now: datetime
 ) -> tuple[datetime | None, bool]:
     """Return the earliest known deadline and whether it is estimated."""
-    from datetime import timedelta
-
     candidates = []
     if progress.limits.days and progress.last_service:
         candidates.append(
-            (progress.last_service + timedelta(days=progress.limits.days), False)
+            (
+                dt_util.as_utc(
+                    dt_util.as_local(progress.last_service)
+                    + timedelta(days=progress.limits.days)
+                ),
+                False,
+            )
         )
     for remaining, rate in zip(
         (progress.remaining_cycles, progress.remaining_hours), rates, strict=True
@@ -308,7 +332,8 @@ def next_due(
         if remaining is None:
             continue
         if remaining <= 0:
-            candidates.append((now, False))
+            if progress.usage_due is not None:
+                candidates.append((progress.usage_due, False))
         elif rate > 0 and remaining / rate < 365000:
             candidates.append((now + timedelta(days=remaining / rate), True))
     return min(candidates) if candidates else (None, False)
