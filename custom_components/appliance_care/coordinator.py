@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.components import persistent_notification
@@ -300,8 +300,76 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     # -- Public actions ------------------------------------------------------
 
+    def _record_usage(self, cycles: int = 0, seconds: float = 0) -> None:
+        """Aggregate completed cycles and explicit adjustments by local date."""
+        daily = self._state.appliance.daily
+        today = dt_util.now().date()
+        key = today.isoformat()
+        prev = daily.get(key, [0, 0])
+        daily[key] = [max(0, prev[0] + cycles), max(0, prev[1] + seconds)]
+        cutoff = (today - timedelta(days=365)).isoformat()
+        for old in list(daily):
+            if old < cutoff:
+                del daily[old]
+
+    def statistics(self, days: int = 30) -> list[dict[str, Any]]:
+        """Return local daily totals, including days with no activity."""
+        today = dt_util.now().date()
+        start = today - timedelta(days=days - 1)
+        result = {}
+        for index in range(days):
+            key = (start + timedelta(days=index)).isoformat()
+            cycles, seconds = self._state.appliance.daily.get(key, [0, 0])
+            result[key] = {
+                "date": key,
+                "cycles": cycles,
+                "hours": round(seconds / SECONDS_PER_HOUR, 4),
+                "services": 0,
+                "overdue": 0,
+                "cost": 0.0,
+                "categories": {},
+            }
+        for task_id, task in self._state.tasks.items():
+            entry = self.config_entry.subentries.get(task_id)
+            if not entry:
+                continue
+            category = entry.data.get("category") or ""
+            for row in task.history:
+                key = (
+                    dt_util.as_local(datetime.fromisoformat(row["date"]))
+                    .date()
+                    .isoformat()
+                )
+                if key in result:
+                    day = result[key]
+                    day["services"] += 1
+                    day["overdue"] += int(row["overdue"])
+                    if row["currency"] == self.hass.config.currency:
+                        day["cost"] = round(day["cost"] + row["cost"], 2)
+                        groups = day["categories"]
+                        groups[category] = round(
+                            groups.get(category, 0) + row["cost"], 2
+                        )
+        return list(result.values())
+
+    def usage_rates(self) -> tuple[float, float]:
+        """Estimate per-day usage over the last 30 observed calendar days."""
+        appliance = self._state.appliance
+        today = dt_util.now().date()
+        count = min(30, (today - date.fromisoformat(appliance.tracking_since)).days + 1)
+        if count < 7:
+            return 0, 0
+        rows = [
+            appliance.daily.get((today - timedelta(days=i)).isoformat(), [0, 0])
+            for i in range(count)
+        ]
+        return sum(r[0] for r in rows) / count, sum(
+            r[1] for r in rows
+        ) / count / SECONDS_PER_HOUR
+
     async def async_add_cycles(self, count: int = 1) -> None:
         """Add (or subtract) cycles to the appliance counter."""
+        self._record_usage(cycles=count)
         await self.async_set_cycles(self._state.appliance.cycles + count)
 
     async def async_set_cycles(self, count: int) -> None:
@@ -312,6 +380,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
     async def async_add_runtime_hours(self, hours: float) -> None:
         """Add (or subtract) runtime to the appliance counter."""
         appliance = self._state.appliance
+        self._record_usage(seconds=hours * SECONDS_PER_HOUR)
         appliance.runtime = max(appliance.runtime + hours * SECONDS_PER_HOUR, 0.0)
         await self._async_commit()
 
@@ -567,6 +636,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
         appliance.cycles += 1
         cycle_runtime = appliance.cycle_runtime
+        self._record_usage(1, cycle_runtime)
         self._clear_cycle()
 
         _LOGGER.debug(
