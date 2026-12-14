@@ -85,6 +85,9 @@ const relativeDate = (iso) => {
   return `${years} year${years === 1 ? "" : "s"} ago`;
 };
 
+// Home Assistant may replace the native registry while booting. Define the
+// classes only after its root has registered with the final registry.
+function registerCards() {
 class MaintenanceTrackerCard extends HTMLElement {
   constructor() {
     super();
@@ -578,3 +581,15 @@ console.info(
   "color:#fff;background:#03a9f4;font-weight:700",
   "color:#03a9f4;background:#fff;font-weight:700",
 );
+}
+if (typeof document === "undefined" || customElements.get("home-assistant"))
+  registerCards();
+else {
+  const started = Date.now();
+  const wait = () => {
+    if (customElements.get("home-assistant") || Date.now() - started > 10000)
+      registerCards();
+    else setTimeout(wait, 30);
+  };
+  wait();
+}
