@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "appliance_care"
 
-PLATFORMS: Final = ["binary_sensor", "button", "sensor"]
+PLATFORMS: Final = ["binary_sensor", "button", "sensor", "calendar"]
 
 # --- Config entry: one entry == one appliance --------------------------------
 

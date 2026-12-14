@@ -121,3 +121,20 @@ def test_round_trip_through_storage() -> None:
         notified=True,
     )
     assert TaskState.from_dict(task.as_dict()) == task
+
+
+def test_forecast_chooses_nearest_deadline():
+    """Prefer a known date if usage is insufficient."""
+    from datetime import UTC, datetime, timedelta
+
+    from custom_components.appliance_care.models import next_due
+
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    progress = compute_progress(
+        ApplianceState(),
+        TaskState(last_service=now),
+        TaskLimits(cycles=10, days=30),
+        now,
+    )
+    assert next_due(progress, (0, 0), now) == (now + timedelta(days=30), False)
+    assert next_due(progress, (2, 0), now) == (now + timedelta(days=5), True)

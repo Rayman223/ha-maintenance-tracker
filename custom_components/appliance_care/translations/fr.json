@@ -175,6 +175,11 @@
       "mark_serviced": {
         "name": "{task} effectué"
       }
+    },
+    "calendar": {
+      "schedule": {
+        "name": "Calendrier"
+      }
     }
   },
   "services": {

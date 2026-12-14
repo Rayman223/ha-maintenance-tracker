@@ -17,6 +17,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
+from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_COUNT,
@@ -31,6 +32,7 @@ from .const import (
 )
 from .coordinator import MaintenanceConfigEntry, MaintenanceCoordinator
 from .entity import MaintenanceEntity, MaintenanceTaskEntity
+from .models import next_due
 
 
 async def async_setup_entry(
@@ -146,7 +148,12 @@ class TaskStatusSensor(MaintenanceTaskEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Expose everything the dashboard card needs in a single entity."""
         progress = self.progress
+        due, estimated = next_due(
+            progress, self.coordinator.usage_rates(), dt_util.utcnow()
+        )
         return {
+            "next_due": due,
+            "estimated": estimated,
             "task": self.coordinator.task_title(self._subentry_id),
             "progress": round(min(progress.ratio, 1.0) * 100, 1),
             "cycles_since_service": progress.cycles_since,

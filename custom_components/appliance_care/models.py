@@ -265,3 +265,26 @@ class MaintenanceData:
     appliance: ApplianceState = field(default_factory=ApplianceState)
     tasks: dict[str, TaskState] = field(default_factory=dict)
     progress: dict[str, TaskProgress] = field(default_factory=dict)
+
+
+def next_due(
+    progress: TaskProgress, rates: tuple[float, float], now: datetime
+) -> tuple[datetime | None, bool]:
+    """Return the earliest known deadline and whether it is estimated."""
+    from datetime import timedelta
+
+    candidates = []
+    if progress.limits.days and progress.last_service:
+        candidates.append(
+            (progress.last_service + timedelta(days=progress.limits.days), False)
+        )
+    for remaining, rate in zip(
+        (progress.remaining_cycles, progress.remaining_hours), rates, strict=True
+    ):
+        if remaining is None:
+            continue
+        if remaining <= 0:
+            candidates.append((now, False))
+        elif rate > 0 and remaining / rate < 365000:
+            candidates.append((now + timedelta(days=remaining / rate), True))
+    return min(candidates) if candidates else (None, False)
