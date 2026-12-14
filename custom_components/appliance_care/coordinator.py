@@ -6,6 +6,7 @@ import logging
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -16,6 +17,7 @@ from homeassistant.core import (
     HomeAssistant,
 )
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
@@ -46,6 +48,7 @@ from .const import (
     RECOMPUTE_INTERVAL_MINUTES,
     RUNTIME_TICK_SECONDS,
     SECONDS_PER_HOUR,
+    STATUS_DUE_SOON,
     STATUS_OVERDUE,
     STORAGE_VERSION,
     SUBENTRY_TYPE_TASK,
@@ -96,6 +99,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         )
         self._state = MaintenanceData()
         self.reminders = dict(reminders.DEFAULTS)
+        self.persistent_alerts: set[str] = set()
         self._cancel_tick: CALLBACK_TYPE | None = None
         self._cancel_idle: CALLBACK_TYPE | None = None
 
@@ -202,7 +206,13 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 self.hass, [source], self._async_source_changed
             )
         )
-        self.config_entry.async_on_unload(self._async_stop_timers)
+        self.config_entry.async_on_unload(self._async_pause_detection)
+
+    def _async_pause_detection(self) -> None:
+        """Save the partial minute of active usage when reloading."""
+        if self._cancel_tick is not None:
+            self._async_accumulate_runtime()
+        self._async_stop_timers()
 
     def _async_stop_timers(self) -> None:
         """Cancel the runtime tick and the idle debounce."""
@@ -215,7 +225,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     async def async_shutdown(self) -> None:
         """Flush counters to disk before going away."""
-        self._async_stop_timers()
+        self._async_pause_detection()
         await self._async_save(immediate=True)
         await super().async_shutdown()
 
@@ -272,6 +282,9 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         changed = False
         for subentry_id, progress in self._state.progress.items():
             task = self._state.tasks[subentry_id]
+            if task.usage_due != progress.usage_due:
+                task.usage_due = progress.usage_due
+                changed = True
             if progress.status == STATUS_OVERDUE and not task.notified:
                 task.notified = True
                 changed = True
@@ -313,6 +326,17 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     async def async_settings(self, options):
         """Apply and persist notification preferences."""
+        if self.reminders["prealert"] and options.get("prealert") is False:
+            for key, task in self._state.tasks.items():
+                if task.alert == STATUS_DUE_SOON:
+                    self.clear_alert(key)
+        if "targets" in options and set(self.reminders["targets"]).difference(
+            options["targets"]
+        ):
+            # Revoke buttons on devices removed from the recipient list.
+            for key, task in self._state.tasks.items():
+                if task.alert:
+                    self.clear_alert(key)
         self.reminders.update(options)
         if not self.reminders["persistent"]:
             for key in self._state.tasks:
@@ -322,6 +346,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
     def clear_alert(self, key):
         """Invalidate old buttons when completing or postponing an alert."""
         task = self._state.tasks[key]
+        task.sent_targets.clear()
         task.token = task.alert = ""
         task.snooze_until = None
         self._async_dismiss_notification(key)
@@ -337,10 +362,26 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     async def _mobile_action(self, event):
         action = event.data.get("action")
+        if not isinstance(action, str) or not action.startswith(f"{DOMAIN}_"):
+            return
+        user_id = event.context.user_id
+        user = await self.hass.auth.async_get_user(user_id) if user_id else None
         for key, task in self._state.tasks.items():
             if not task.token or key not in self.config_entry.subentries:
                 continue
             prefix = f"{DOMAIN}_{task.token}_"
+            if not action.startswith(prefix):
+                continue
+            if user_id:
+                sensor = er.async_get(self.hass).async_get_entity_id(
+                    "sensor", DOMAIN, f"{self.config_entry.entry_id}_{key}_task_status"
+                )
+                if (
+                    not user
+                    or not sensor
+                    or not user.permissions.check_entity(sensor, POLICY_CONTROL)
+                ):
+                    return
             if action == prefix + "done":
                 await self.async_mark_serviced(key)
                 return
@@ -350,6 +391,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     def _async_dismiss_notification(self, subentry_id: str) -> None:
         """Clear the notification raised for a task, if any."""
+        self.persistent_alerts.discard(subentry_id)
         persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_{subentry_id}")
 
     # -- Public actions ------------------------------------------------------
@@ -472,6 +514,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         )
         task.baseline_cycles = self._state.appliance.cycles
         task.baseline_runtime = self._state.appliance.runtime
+        task.usage_due = None
         task.last_service = when
         task.service_count += 1
         task.last_note = note
