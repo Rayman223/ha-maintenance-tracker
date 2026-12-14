@@ -252,6 +252,13 @@ async def query(hass, op, data):
     if not entry:
         raise invalid()
     coordinator = entry.runtime_data
+    if op == "batch":
+        used = refs(hass)
+        tasks = [new_task(hass, entry.title, t, used) for t in data["tasks"]]
+        for info in tasks:
+            info["data"] = MappingProxyType(info["data"])
+            hass.config_entries.async_add_subentry(entry, ConfigSubentry(**info))
+        return len(tasks)
     if op == "settings":
         options = SETTINGS(data["settings"])
         for target in entries(hass) if data.get("all") else [entry]:

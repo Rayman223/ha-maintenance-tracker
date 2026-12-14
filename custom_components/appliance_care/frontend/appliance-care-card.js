@@ -135,6 +135,46 @@ const css=`
 `;
 
 class ApplianceCard extends Localized {
+ devicePicker(){
+  const devices=Object.entries(this._hass.devices||{}).filter(([,d])=>d.name||d.name_by_user);
+  return `<label>${this.t("device_source")}<select name="existing">${option("",this.t("custom"))}${devices.map(([key])=>option(key,this.deviceName(key))).join("")}</select></label>`;
+ }
+ suggest(el,form){
+  if(el.name==="existing"&&el.value){
+   const f=form.elements;
+   f.appliance.value=this.deviceName(el.value);
+   const sources=Object.values(this._hass.entities||{}).filter(e=>e.device_id===el.value&&this._hass.states[e.entity_id]);
+   const power=sources.find(e=>e.entity_id.startsWith("sensor.")&&this._hass.states[e.entity_id].attributes.device_class==="power");
+   const binary=sources.find(e=>/^(binary_sensor|switch)\./.test(e.entity_id));
+   f.detection.value=power?"threshold":binary?"state":"none";f.source.value=(power||binary)?.entity_id||"";
+   this.changedField(f.detection);
+  }
+  if(el.name!=="preset")return;
+  const container=form.querySelector("[data-fields]");
+  if(el.checked){
+   container.querySelector("[data-task]:not([data-preset])")?.remove();
+   const data=this.presets.find(x=>x.key===el.value);
+   container.insertAdjacentHTML("beforeend",this.taskFields(data));
+   container.lastElementChild.dataset.preset=el.value;
+  }else{
+   container.querySelector(`[data-preset="${el.value}"]`)?.remove();
+   if(!container.children.length)container.innerHTML=this.taskFields();
+  }
+  this.bindFields();
+ }
+ templates(){
+  this.presets=[
+   ["washer","drum","cycles",30,"washing-machine"],["washer","drain","cycles",100,"filter"],["washer","scale","days",180,"water"],
+   ["dryer","lint","cycles",1,"tumble-dryer"],["dryer","condenser","cycles",30,"tumble-dryer"],
+   ["kitchen","coffee","days",90,"coffee-maker"],["kitchen","oven","days",30,"stove"],["kitchen","fridge","days",30,"fridge"],["kitchen","dishwasher","cycles",30,"dishwasher"],
+   ["cleaning","brush","hours",20,"robot-vacuum"],["cleaning","vacuum","days",90,"vacuum"],
+   ["climate","air","days",90,"air-filter"],["climate","vent","days",60,"fan"],
+   ["garden","mower","hours",25,"robot-mower"],["garden","pool","days",7,"pool"],["garden","irrigation","days",30,"sprinkler"],
+   ["office","pc","days",180,"desktop-tower"],["auto","tires","days",30,"car-tire-alert"],["auto","vehicle","days",365,"car-wrench"],
+   ["house","linen","days",14,"bed"],["house","water","days",90,"water"]
+  ].map(([category,key,type,n,symbol])=>({key,category:this.t(category),name:this.t(key),icon:"mdi:"+symbol,["limit_"+type]:n}));
+  return `<details><summary>${this.t("templates")}</summary><small>${this.t("template_help")}</small>${unique(this.presets.map(t=>t.category)).map(c=>`<h3>${esc(c)}</h3>${this.presets.filter(t=>t.category===c).map(t=>`<label><input type="checkbox" name="preset" value="${t.key}"> ${icon(t.icon)} ${esc(t.name)}</label>`).join("")}`).join("")}</details>`;
+ }
  headerAction(){return this.admin?button("add",icon("mdi:plus")+" "+this.t("add"),"","primary"):""}
  dateInput(){
    return new Intl.DateTimeFormat("sv-SE",{timeZone:this._hass.config.time_zone,year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
@@ -165,6 +205,7 @@ class ApplianceCard extends Localized {
  }
  bindFields(){
   for(const picker of this.shadowRoot.querySelectorAll("ha-icon-picker")){
+   if(picker.dataset.bound)continue;picker.dataset.bound="1";
    const input=picker.previousElementSibling;
    picker.hass=this._hass;picker.value=input.value;
    if(customElements.get("ha-icon-picker"))input.hidden=true;
