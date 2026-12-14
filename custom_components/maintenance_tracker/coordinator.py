@@ -180,7 +180,13 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 self.hass, [source], self._async_source_changed
             )
         )
-        self.config_entry.async_on_unload(self._async_stop_timers)
+        self.config_entry.async_on_unload(self._async_pause_detection)
+
+    def _async_pause_detection(self) -> None:
+        """Save the partial minute of active usage when reloading."""
+        if self._cancel_tick is not None:
+            self._async_accumulate_runtime()
+        self._async_stop_timers()
 
     def _async_stop_timers(self) -> None:
         """Cancel the runtime tick and the idle debounce."""
@@ -193,7 +199,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     async def async_shutdown(self) -> None:
         """Flush counters to disk before going away."""
-        self._async_stop_timers()
+        self._async_pause_detection()
         await self._async_save(immediate=True)
         await super().async_shutdown()
 
