@@ -91,6 +91,11 @@ more suggested tasks, or name your own. Review any suggested sensor and adjust
 the limits to the manufacturer's guidance. Enter the last service date and save.
 An empty or zero limit is ignored. You can also add tasks on the integration page.
 
+For standalone tasks, choose **General · Set up** the first time. If you have
+manual appliances, select the one that already holds those tasks or choose
+**Create a separate group**. The group keeps its history and stays linked
+when you rename it or switch languages.
+
 | Manager | Add a task |
 | --- | --- |
 | ![Manager in French](docs/images/manager.png) | ![Task form with two limits](docs/images/add.png) |
@@ -180,8 +185,9 @@ are discarded. CSV files are for spreadsheets only.
 You can also import the calendar registry from thanhn062’s Maintenance Tracker.
 The importer reads a `trackers` list at the top level or under `data`. Each item
 needs `title`, `lifespan_days` and `last_done`. It also accepts category, icon and
-notes. These tasks go into the general group with no usage counters. Choose a
-different name for your first appliance to keep that group available.
+notes. These tasks go into the general group with no usage counters. If that group
+already exists under any name, or an appliance uses the same name, the preview
+flags a duplicate and skips the import.
 
 Keep exported files private. Never upload full Home Assistant backups or
 `core.config_entries` through the card.

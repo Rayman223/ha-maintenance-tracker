@@ -565,6 +565,11 @@ function registerCards() {
       const form = el.closest("form");
       if (!form?.elements.entry) return;
       const fresh = form.elements.entry.value === "new";
+      const link = form.elements.general_target;
+      if (link) {
+        link.disabled = form.elements.entry.value !== "general";
+        link.parentElement.hidden = link.disabled;
+      }
       form.querySelector("[data-appliance]").hidden = !fresh;
       form.querySelector("[data-appliance]").disabled = !fresh;
       const mode = form.elements.detection.value;
@@ -604,13 +609,35 @@ function registerCards() {
         throw Object.assign(Error(), { code: "invalid_data" });
       return data;
     }
+    groupOptions(list) {
+      const group = this.catalog.find((a) => a.general);
+      const devices = list.filter((a) => !a.general);
+      const candidates = this.catalog.filter((a) => a.can_link_general);
+      const label = group
+        ? group.name === this.t("general")
+          ? this.t("general")
+          : this.t("general_group", { name: group.name })
+        : this.t("general_setup");
+      const choose =
+        !group && candidates.length
+          ? `<label hidden>${this.t("general_target")}<select name="general_target" required disabled>
+            ${option("", this.t("general_choose"))}
+            ${option("new", this.t("general_new"))}
+            ${candidates.map((a) => option(a.id, a.name)).join("")}
+          </select></label>`
+          : "";
+      return `<label>${this.t("new_hint")}<select name="entry">
+        ${devices.map((a) => option(a.id, a.name)).join("")}
+        ${option(group?.id || "general", label)}
+        ${option("new", this.t("new_device"))}
+      </select></label>${choose}`;
+    }
     async extra(action, id) {
       if (action !== "add") return this.taskAction(action, id);
       const list = await this.refreshCatalog();
       this.panel = () => `<form data-kind="create">
    <h3>${this.t("add")}</h3>
-   <label>${this.t("new_hint")}<select name="entry">${list.map((a) => option(a.id, a.name)).join("")}
-   ${option("new", this.t("new_device"))}${option("general", this.t("general"))}</select></label>
+   ${this.groupOptions(list)}
    <fieldset data-appliance>
    ${this.devicePicker()}
    ${this.field("appliance", "", "text", "required maxlength=150", "empty_name")}
@@ -634,18 +661,22 @@ function registerCards() {
         this.readTask(s),
       );
       const fields = form.elements;
-      let entry = fields.entry.value;
-      if (entry === "general")
-        entry =
-          this.catalog.find((a) => a.name === this.t("general"))?.id ||
-          "general";
-      if (entry === "new" || entry === "general") {
+      const entry = fields.entry.value;
+      if (entry === "general") {
+        const target = fields.general_target?.value ?? "new";
+        if (!target) throw Error();
+        if (target === "new")
+          await this.rpc("create", {
+            general: true,
+            config: { name: this.t("general") },
+            tasks,
+          });
+        else
+          await this.rpc("batch", { entry_id: target, general: true, tasks });
+      } else if (entry === "new") {
         const config = {
-          name:
-            entry === "general"
-              ? this.t("general")
-              : fields.appliance.value.trim(),
-          detection_mode: entry === "general" ? "none" : fields.detection.value,
+          name: fields.appliance.value.trim(),
+          detection_mode: fields.detection.value,
         };
         if (config.detection_mode !== "none")
           config.source_entity = fields.source.value.trim();

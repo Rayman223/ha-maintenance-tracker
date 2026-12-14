@@ -209,3 +209,80 @@ test("an old admin response cannot repopulate a different session", async () => 
   c._hass = { user: { id: "next", is_admin: true } };
   await assert.rejects(pending);
 });
+
+test("the translated General option targets the same entry in both languages", async () => {
+  const card = new Card();
+  card.catalog = [
+    { id: "ordinary", name: "General", can_link_general: true },
+    { id: "stable", name: "Général", general: true },
+  ];
+  for (const language of ["fr", "en"]) {
+    card._strings = JSON.parse(
+      readFileSync(
+        "custom_components/appliance_care/frontend/translations/" +
+          language +
+          ".json",
+        "utf8",
+      ),
+    );
+    const html = card.groupOptions(card.catalog);
+    assert.equal(html.match(/value="stable"/g).length, 1);
+    assert.match(html, /value="ordinary"/);
+    assert.doesNotMatch(html, /general_target|value="general"/);
+    assert.match(
+      html,
+      language === "en"
+        ? /value="stable"[^>]*>General · Général/
+        : /value="stable"[^>]*>Général/,
+    );
+  }
+  card.readTask = () => ({ name: "Filter", limit_days: 10 });
+  card.close = () => {};
+  let target;
+  card._hass = {
+    callService: async (_, service, data) => {
+      assert.equal(service, "create_task");
+      target = data.entry_id;
+    },
+  };
+  await card.submit({
+    dataset: { kind: "create" },
+    elements: { entry: { value: "stable" } },
+    querySelectorAll: () => [{}],
+  });
+  assert.equal(target, "stable");
+});
+
+test("an unmarked namesake is linked only by explicit selection", async () => {
+  const card = new Card();
+  card._strings = { general: "General" };
+  card.catalog = [{ id: "legacy", name: "General", can_link_general: true }];
+  assert.match(
+    card.groupOptions(card.catalog),
+    /name="general_target" required/,
+  );
+  const elements = {
+    entry: { value: "general" },
+    general_target: { value: "" },
+  };
+  const form = {
+    dataset: { kind: "create" },
+    elements,
+    querySelectorAll: () => [{}],
+  };
+  card.readTask = () => ({ name: "Clean", limit_days: 14 });
+  card.close = () => {};
+  const calls = [];
+  card.rpc = async (op, data) => calls.push([op, data]);
+  await assert.rejects(card.submit(form));
+  assert.equal(calls.length, 0);
+  elements.general_target.value = "new";
+  await card.submit(form);
+  assert.equal(calls[0][0], "create");
+  assert.equal(calls[0][1].general, true);
+  elements.general_target.value = "legacy";
+  await card.submit(form);
+  assert.equal(calls[1][0], "batch");
+  assert.equal(calls[1][1].entry_id, "legacy");
+  assert.equal(calls[1][1].general, true);
+});

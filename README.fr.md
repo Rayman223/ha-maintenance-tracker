@@ -19,6 +19,8 @@ Home Assistant **2025.12.0** ou supérieur est requis. La carte est incluse.
 
 Ouvrez **Ajouter un entretien** avec un compte administrateur. Choisissez un appareil, créez-en un ou sélectionnez **Général** pour une tâche indépendante. Le formulaire peut proposer un capteur à partir d’un appareil Home Assistant. Vérifiez le seuil dans l’unité du capteur ou les états qui signalent un fonctionnement.
 
+La première fois, choisissez **Général · Configurer**. Si vous avez déjà des appareils en comptage manuel, sélectionnez celui qui contient vos entretiens indépendants ou choisissez **Créer un groupe distinct**. Le groupe choisi conserve son historique et reste le même si vous le renommez ou changez de langue.
+
 ![Formulaire avec aperçu des deux seuils](docs/images/add.png)
 
 Choisissez plusieurs **Entretiens suggérés** ou saisissez un nom. Pour nettoyer le bac à lessive tous les 20 cycles ou tous les 60 jours, remplissez ces deux champs et laissez les heures vides. Indiquez la date du dernier entretien, consultez l’aperçu puis enregistrez. Adaptez les suggestions à la notice du fabricant.
@@ -38,7 +40,7 @@ Choisissez plusieurs **Entretiens suggérés** ou saisissez un nom. Pour nettoye
 
 Les identifiants des tâches sont conservés lorsqu’ils sont disponibles. En cas de conflit, vérifiez le nouvel identifiant dans **Autres actions**. Les cycles en cours et les anciens boutons de notification sont ignorés.
 
-Vous pouvez aussi importer le registre JSON de Maintenance Tracker de thanhn062. La liste `trackers`, à la racine ou sous `data`, doit contenir `title`, `lifespan_days` et `last_done` pour chaque tâche. La carte reprend aussi la catégorie, l’icône et les notes. Ces tâches calendaires rejoignent le groupe **Général** sans compteur d’usage. Pour cet import, laissez ce nom disponible lors de la création du premier appareil.
+Vous pouvez aussi importer le registre JSON de Maintenance Tracker de thanhn062. La liste `trackers`, à la racine ou sous `data`, doit contenir `title`, `lifespan_days` et `last_done` pour chaque tâche. La carte reprend aussi la catégorie, l’icône et les notes. Ces tâches calendaires rejoignent le groupe **Général** sans compteur d’usage. Si le groupe existe déjà, même sous un autre nom, ou si un appareil porte ce nom, l’aperçu signale un doublon et l’import est ignoré.
 
 Gardez les exports privés. Ne chargez jamais une sauvegarde complète de Home Assistant ou le fichier `core.config_entries` dans la carte.
 
