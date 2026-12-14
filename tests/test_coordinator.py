@@ -316,6 +316,18 @@ async def test_restart_unknown_source(
     assert (state.cycles, state.runtime) == (0, 0)
 
 
+async def test_initial_state_saved(manual_entry, setup_integration):
+    """Persist the calendar baseline even without any usage."""
+    await setup_integration(manual_entry)
+    coordinator = manual_entry.runtime_data
+    saved = await coordinator._store.async_load()
+    key = _only_task(manual_entry)
+    assert (
+        saved["tasks"][key]["last_service"]
+        == coordinator.data.tasks[key].last_service.isoformat()
+    )
+
+
 async def test_reload_credits_partial_minute(
     hass, detecting_entry, freezer, setup_integration, source_entity
 ):

@@ -145,11 +145,12 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 for subentry_id, data in stored.get("tasks", {}).items()
             },
         )
-        self._reconcile_tasks()
+        if self._reconcile_tasks():
+            await self._async_save(immediate=True)
         await self._async_restore_in_flight_cycle()
         self._async_start_detection()
 
-    def _reconcile_tasks(self) -> None:
+    def _reconcile_tasks(self) -> bool:
         """Create state for new tasks and drop state for deleted ones."""
         now = dt_util.utcnow()
         configured = {
@@ -158,6 +159,8 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             if subentry.subentry_type == SUBENTRY_TYPE_TASK
         }
 
+        if configured == self._state.tasks.keys():
+            return False
         for subentry_id in configured - self._state.tasks.keys():
             # A brand new task starts its clock now, at the current totals.
             self._state.tasks[subentry_id] = TaskState(
@@ -167,7 +170,9 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             )
 
         for subentry_id in self._state.tasks.keys() - configured:
+            self._async_dismiss_notification(subentry_id)
             del self._state.tasks[subentry_id]
+        return True
 
     def _async_start_detection(self) -> None:
         """Subscribe to the source entity, when automatic detection is on."""
@@ -256,6 +261,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 self._async_notify_due(subentry_id, progress.ratio)
             elif progress.status != STATUS_OVERDUE and task.notified:
                 # Raising the limit clears the alert without a service entry.
+                self._async_dismiss_notification(subentry_id)
                 task.notified = False
                 changed = True
         return changed
