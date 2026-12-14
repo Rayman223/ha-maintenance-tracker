@@ -48,3 +48,9 @@ test("overdue stays visible by default and user-configured windows work",()=>{
  assert.equal(c.priority(future),"medium");
  c.setConfig({after:14});assert.equal(c.visible([old]).length,0);
 });
+test("an empty dashboard always renders its summary and admin creation action",()=>{
+ const c=new Card();c.setConfig({});c._hass={user:{is_admin:true},states:{},entities:{}};
+ c.locale="fr";c._strings=JSON.parse(readFileSync("custom_components/appliance_care/frontend/translations/fr.json","utf8"));
+ assert.match(c.headerAction(),/Ajouter un entretien/);
+ assert.match(c.content([]),/Aucun entretien/);
+});

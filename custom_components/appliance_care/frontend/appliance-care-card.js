@@ -53,6 +53,9 @@ function dictionary(language) {
   }
   return languages.get(language);
 }
+// Home Assistant may replace the native registry while booting. Define the
+// classes only after its root has registered with the final registry.
+function registerCards(){
 class Localized extends HTMLElement {
   _strings = {};
   async localize(hass) {
@@ -321,13 +324,13 @@ class ApplianceCard extends Localized {
    const input=picker.previousElementSibling;
    picker.hass=this._hass;picker.value=input.value;
    if(customElements.get("ha-icon-picker"))input.hidden=true;
-   picker.addEventListener("value-changed",e=>{input.value=e.detail.value||"mdi:wrench";this.preview(input)});
+   picker.addEventListener("value-changed",e=>{input.value=e.detail.value||"mdi:wrench";this.taskPreview(input)});
   }
-  for(const set of this.shadowRoot.querySelectorAll("[data-task]"))this.preview(set.querySelector("input"));
+  for(const set of this.shadowRoot.querySelectorAll("[data-task]"))this.taskPreview(set.querySelector("input"));
   const select=this.shadowRoot.querySelector("[name=entry]");
   if(select)this.changedField(select);
  }
- preview(el){
+ taskPreview(el){
   const set=el.closest("[data-task]");if(!set)return;
   const get=k=>set.querySelector(`[name="${k}"]`);
   set.querySelector("[data-symbol]").setAttribute("icon",get("icon").value);
@@ -488,7 +491,7 @@ class ApplianceCard extends Localized {
  }
  controls(tasks){
   const select=(key,label,values,display=v=>v)=>`<select aria-label="${this.t(label)}" data-filter="${key}">${option("",this.t(label))}${unique(values).map(v=>option(v,display(v),this.filters[key])).join("")}</select>`;
-  return `<div class="summary">${["overdue","due_soon","ok"].map(k=>`<button data-action="state" data-id="${k}" class="${this.filters.state===k?"active":""}" style="--tone:${this.tone({state:k})}"><strong>${tasks.filter(t=>t.state===k).length}</strong>${this.t(k)}</button>`).join("")}</div>
+  return `<div class="summary">${["overdue","due_soon","ok"].map(k=>`<button data-action="state" data-id="${k}" class="${this.filters.state===k?"active":""}" style="--tone:${this.tone({state:k,attributes:{progress:k==="due_soon"?90:0}})}"><strong>${tasks.filter(t=>t.state===k).length}</strong>${this.t(k)}</button>`).join("")}</div>
   <div class="line">${["critical","high","medium","low"].map(k=>button("priority",this.t(k)+" · "+tasks.filter(t=>this.priority(t)===k).length,k,this.filters.priority===k?"active":"plain label")).join("")}</div>
   <div class="grid"><input data-filter="search" type="search" aria-label="${this.t("search")}" placeholder="${this.t("search")}" value="${esc(this.filters.search)}">
   ${this._config.device?"":select("device","appliance",tasks.map(t=>this.device(t)),d=>this.deviceName(d))}
@@ -549,7 +552,7 @@ class ApplianceCard extends Localized {
   if(!this.panel&&this.mode!=="manager"){
    const visible=this.visible(tasks);
    this.visibleCount=visible.length;
-   this.hidden=!visible.length&&!this.previewMode;
+   this.hidden=!visible.length&&!this.preview;
    root.innerHTML=`<style>${css}</style><ha-card><div role="status" class="message">${esc(this.message)}</div><div class="${this.mode==="badge"?"line":"tiles"}">${visible.map(t=>this.mini(t)).join("")||this.t("empty")}</div></ha-card>`;
   }else this.hidden=false;
   this.bindFields?.();
@@ -560,7 +563,7 @@ class ApplianceCard extends Localized {
    const input=this.shadowRoot.querySelector('[data-filter=search]');input.focus();input.setSelectionRange(pos,pos);
   }
   if(el.dataset.view==="query")this.query=el.value;
-  this.preview?.(el);
+  this.taskPreview?.(el);
  }
  onChange(el){
   if(el.name==="settingsDevice")return this.run(()=>this.taskAction("settings",el.value));
@@ -643,3 +646,14 @@ if(!customElements.get(CARD_TAG))customElements.define(CARD_TAG,ApplianceCard);
 if(!customElements.get(EDITOR_TAG))customElements.define(EDITOR_TAG,Editor);
 window.customCards=window.customCards||[];
 if(!window.customCards.some(card=>card.type===CARD_TAG))window.customCards.push({type:CARD_TAG,name:"Appliance Care",preview:true,documentationURL:"https://github.com/Rayman223/ha-maintenance-tracker"});
+
+}
+if(typeof document==="undefined" || customElements.get("home-assistant"))registerCards();
+else {
+ const started=Date.now();
+ const wait=()=>{
+  if(customElements.get("home-assistant")||Date.now()-started>10000)registerCards();
+  else setTimeout(wait,30);
+ };
+ wait();
+}
