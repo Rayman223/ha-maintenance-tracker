@@ -174,11 +174,16 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         if configured == self._state.tasks.keys():
             return False
         for subentry_id in configured - self._state.tasks.keys():
-            # A brand new task starts its clock now, at the current totals.
+            initial = self.config_entry.subentries[subentry_id].data.get("initial_date")
+            start = (
+                dt_util.as_utc(dt_util.start_of_local_day(date.fromisoformat(initial)))
+                if initial
+                else now
+            )
             self._state.tasks[subentry_id] = TaskState(
                 baseline_cycles=self._state.appliance.cycles,
                 baseline_runtime=self._state.appliance.runtime,
-                last_service=now,
+                last_service=start,
             )
 
         for subentry_id in self._state.tasks.keys() - configured:
@@ -291,6 +296,14 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 "ratio": round(ratio, 3),
             },
         )
+
+    async def async_settings(self, options):
+        """Apply and persist notification preferences."""
+        self.reminders.update(options)
+        if not self.reminders["persistent"]:
+            for key in self._state.tasks:
+                self._async_dismiss_notification(key)
+        await self._async_commit()
 
     def clear_alert(self, key):
         """Invalidate old buttons when completing or postponing an alert."""

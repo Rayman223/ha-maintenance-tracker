@@ -118,7 +118,8 @@
         }
       },
       "error": {
-        "no_limit": "Set at least one limit, otherwise the task can never fall due."
+        "no_limit": "Set at least one limit, otherwise the task can never fall due.",
+        "no_name": "Enter a name."
       },
       "abort": {
         "reconfigure_successful": "Maintenance task updated."
@@ -214,6 +215,170 @@
         "serviced_at": {
           "name": "Serviced at",
           "description": "When the maintenance was actually carried out. Defaults to now."
+        },
+        "task": {
+          "name": "Task reference",
+          "description": "Task reference."
+        },
+        "part": {
+          "name": "Part or consumable",
+          "description": "Part or consumable."
+        },
+        "cost": {
+          "name": "Cost",
+          "description": "Cost."
+        }
+      }
+    },
+    "create_task": {
+      "name": "Create a maintenance task",
+      "description": "Create a maintenance task.",
+      "fields": {
+        "entry_id": {
+          "name": "Appliance entry ID",
+          "description": "Appliance entry ID."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name."
+        },
+        "category": {
+          "name": "Category",
+          "description": "Category."
+        },
+        "icon": {
+          "name": "Icon",
+          "description": "Icon."
+        },
+        "instructions": {
+          "name": "Instructions",
+          "description": "Instructions."
+        },
+        "limit_cycles": {
+          "name": "Cycle limit",
+          "description": "Cycle limit."
+        },
+        "limit_hours": {
+          "name": "Hours limit",
+          "description": "Hours limit."
+        },
+        "limit_days": {
+          "name": "Day limit",
+          "description": "Day limit."
+        },
+        "warn_ratio": {
+          "name": "Warning threshold (%)",
+          "description": "Warning threshold (%)."
+        },
+        "warn_days": {
+          "name": "Warning (days)",
+          "description": "Warning (days)."
+        },
+        "notify": {
+          "name": "Notifications",
+          "description": "Notifications."
+        },
+        "initial_date": {
+          "name": "Start date",
+          "description": "Start date."
+        }
+      }
+    },
+    "update_task": {
+      "name": "Edit a maintenance task",
+      "description": "Edit a maintenance task.",
+      "fields": {
+        "task": {
+          "name": "Task reference",
+          "description": "Task reference."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name."
+        },
+        "category": {
+          "name": "Category",
+          "description": "Category."
+        },
+        "icon": {
+          "name": "Icon",
+          "description": "Icon."
+        },
+        "instructions": {
+          "name": "Instructions",
+          "description": "Instructions."
+        },
+        "limit_cycles": {
+          "name": "Cycle limit",
+          "description": "Cycle limit."
+        },
+        "limit_hours": {
+          "name": "Hours limit",
+          "description": "Hours limit."
+        },
+        "limit_days": {
+          "name": "Day limit",
+          "description": "Day limit."
+        },
+        "warn_ratio": {
+          "name": "Warning threshold (%)",
+          "description": "Warning threshold (%)."
+        },
+        "warn_days": {
+          "name": "Warning (days)",
+          "description": "Warning (days)."
+        },
+        "notify": {
+          "name": "Notifications",
+          "description": "Notifications."
+        }
+      }
+    },
+    "delete_task": {
+      "name": "Delete a maintenance task",
+      "description": "Delete a maintenance task.",
+      "fields": {
+        "task": {
+          "name": "Task reference",
+          "description": "Task reference."
+        }
+      }
+    },
+    "duplicate_task": {
+      "name": "Duplicate a task",
+      "description": "Duplicate a task.",
+      "fields": {
+        "task": {
+          "name": "Task reference",
+          "description": "Task reference."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name."
+        }
+      }
+    },
+    "reload": {
+      "name": "Reload appliances",
+      "description": "Reload appliances."
+    },
+    "add_runtime": {
+      "name": "Adjust runtime",
+      "description": "Adjust runtime.",
+      "fields": {
+        "hours": {
+          "name": "Hours",
+          "description": "Hours."
+        }
+      }
+    },
+    "snooze": {
+      "name": "Remind me tomorrow",
+      "description": "Remind me tomorrow.",
+      "fields": {
+        "task": {
+          "name": "Task reference",
+          "description": "Task reference."
         }
       }
     }
@@ -224,6 +389,9 @@
     },
     "invalid_service": {
       "message": "Enter a past or current service date and a non-negative cost."
+    },
+    "invalid_task": {
+      "message": "Check the appliance, task and limits."
     }
   }
 }

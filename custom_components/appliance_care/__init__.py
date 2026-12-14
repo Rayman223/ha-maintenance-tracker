@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_loaded_integration
 
+from . import api
 from .const import DOMAIN, PLATFORMS, STORAGE_VERSION
 from .coordinator import MaintenanceConfigEntry, MaintenanceCoordinator
 
@@ -22,6 +23,12 @@ CARD_URL = f"/{DOMAIN}/{CARD_FILENAME}"
 
 #: Guards the one-time, hass-wide frontend registration.
 _FRONTEND_KEY = f"{DOMAIN}_frontend_registered"
+
+
+async def async_setup(hass, config):
+    """Register services before loading the first appliance."""
+    api.register(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: MaintenanceConfigEntry) -> bool:
