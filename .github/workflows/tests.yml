@@ -49,3 +49,6 @@ jobs:
         run: >-
           node --check
           custom_components/maintenance_tracker/frontend/maintenance-tracker-card.js
+
+      - name: Card behavior
+        run: node --test tests/*.mjs
