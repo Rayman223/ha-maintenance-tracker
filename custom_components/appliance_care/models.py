@@ -104,6 +104,7 @@ class TaskState:
     service_count: int = 0
     last_note: str | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
+    usage_due: datetime | None = None
     alert: str = ""
     snooze_until: datetime | None = None
     token: str = ""
@@ -120,6 +121,7 @@ class TaskState:
             service_count=int(data.get("service_count", 0)),
             last_note=data.get("last_note"),
             history=list(data.get("history", [])),
+            usage_due=_parse_dt(data.get("usage_due")),
             alert=data.get("alert", "overdue" if data.get("notified") else ""),
             snooze_until=_parse_dt(data.get("snooze_until")),
             token=data.get("token", ""),
@@ -135,6 +137,7 @@ class TaskState:
             "service_count": self.service_count,
             "last_note": self.last_note,
             "history": list(self.history),
+            "usage_due": _dump_dt(self.usage_due),
             "alert": self.alert,
             "snooze_until": _dump_dt(self.snooze_until),
             "token": self.token,
@@ -193,6 +196,7 @@ class TaskProgress:
     last_service: datetime | None
     service_count: int
     last_note: str | None
+    usage_due: datetime | None
 
     @property
     def is_overdue(self) -> bool:
@@ -246,6 +250,12 @@ def compute_progress(
     if limits.days and days_since is not None:
         ratios.append(days_since / limits.days)
 
+    usage_due = None
+    if (limits.cycles and cycles_since >= limits.cycles) or (
+        limits.hours and hours_since >= limits.hours
+    ):
+        usage_due = task.usage_due or now
+
     # The task is driven by whichever limit is closest to being reached.
     ratio = max(ratios) if ratios else 0.0
 
@@ -279,6 +289,7 @@ def compute_progress(
         last_service=task.last_service,
         service_count=task.service_count,
         last_note=task.last_note,
+        usage_due=usage_due,
     )
 
 
@@ -308,7 +319,8 @@ def next_due(
         if remaining is None:
             continue
         if remaining <= 0:
-            candidates.append((now, False))
+            if progress.usage_due is not None:
+                candidates.append((progress.usage_due, False))
         elif rate > 0 and remaining / rate < 365000:
             candidates.append((now + timedelta(days=remaining / rate), True))
     return min(candidates) if candidates else (None, False)

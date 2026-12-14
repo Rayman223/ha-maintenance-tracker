@@ -1,0 +1,46 @@
+# Appliance Care pour Home Assistant
+
+[English](README.md) · [Migration](MIGRATION.md) · [Traductions](CONTRIBUTING.md)
+
+Suivez les entretiens de la maison selon le nombre de cycles, le temps de fonctionnement ou une date. Vous pouvez combiner ces trois critères. Le premier seuil atteint déclenche l’entretien.
+
+> **Vous utilisez déjà Maintenance Tracker ?** Lisez le [guide de migration](MIGRATION.md) avant de mettre à jour. Le domaine de cette version est `appliance_care`.
+
+## Installation
+
+Home Assistant **2025.12.0** ou supérieur est requis. La carte est incluse.
+
+1. Dans HACS, ouvrez le menu puis **Dépôts personnalisés**. Ajoutez `https://github.com/Rayman223/ha-maintenance-tracker` dans la catégorie **Intégration**.
+2. Téléchargez **Appliance Care** et redémarrez Home Assistant. Pour tester une branche avant sa publication, copiez le dossier `custom_components/appliance_care` de la branche dans `config/custom_components/` puis redémarrez.
+3. Dans **Paramètres → Appareils et services → Ajouter une intégration**, sélectionnez **Appliance Care**. Créez un premier appareil. Pour les tâches sans capteur, choisissez le comptage manuel.
+4. Actualisez le navigateur. Modifiez le tableau de bord puis choisissez **Ajouter une carte → Appliance Care**. Le mode **Gestionnaire** donne accès à toutes les tâches.
+
+## Créer un entretien sans YAML
+
+Ouvrez **Ajouter un entretien** avec un compte administrateur. Choisissez un appareil, créez-en un ou sélectionnez **Général** pour une tâche indépendante. Le formulaire peut proposer un capteur à partir d’un appareil Home Assistant. Vérifiez le seuil dans l’unité du capteur ou les états qui signalent un fonctionnement.
+
+![Formulaire avec aperçu des deux seuils](docs/images/add.png)
+
+Choisissez plusieurs **Entretiens suggérés** ou saisissez un nom. Pour nettoyer le bac à lessive tous les 20 cycles ou tous les 60 jours, remplissez ces deux champs et laissez les heures vides. Indiquez la date du dernier entretien, consultez l’aperçu puis enregistrez. Adaptez les suggestions à la notice du fabricant.
+
+## Suivi au quotidien
+
+- Cliquez sur un état ou une priorité pour filtrer la liste. Cliquez à nouveau pour retirer le filtre. Vous pouvez aussi rechercher un nom, une instruction ou une catégorie.
+- **Effectué** permet de confirmer la date, de saisir une note, une pièce et un coût. Les compteurs de l’appareil restent inchangés. Pour une intervention antidatée, les relevés utilisés sont ceux du jour de saisie.
+- **Autres actions** permet de modifier, dupliquer ou supprimer une tâche. La suppression efface également son historique. Exportez d’abord une sauvegarde si vous souhaitez le conserver.
+- **Notifications** permet de choisir les préalertes, l’heure locale, les notifications persistantes et les téléphones. Le report décale le rappel au lendemain à 9 h.
+- **Calendrier** distingue les dates prévues des estimations. Les prévisions d’usage nécessitent au moins sept jours de suivi. Une entité calendrier est également disponible par appareil.
+- **Historique** permet de rechercher une intervention. **Statistiques** regroupe les cycles, les heures, les interventions et les dépenses sur 7, 30 ou 365 jours. Seuls les montants dans la devise actuelle de Home Assistant sont additionnés.
+- **Sauvegarde JSON** exporte tous les appareils chargés. **Importer** permet de prévisualiser puis de choisir les appareils à restaurer. Les noms déjà présents sont ignorés. **Exporter en CSV** fournit le journal pour un tableur.
+
+## Affichage
+
+| Gestionnaire | Vue compacte et badges |
+| --- | --- |
+| ![Liste et recherche](docs/images/manager.png) | ![Vue compacte claire](docs/images/compact.png) ![Vue sombre](docs/images/dark.png) ![Vue badge](docs/images/badge.png) |
+
+Les modes **Compact** et **Badge** affichent jusqu’à huit tâches. Le délai par défaut est de trois jours avant l’échéance. Les tâches en retard restent visibles sauf si vous fixez une durée maximale. Les tâches sans date estimable apparaissent dès la préalerte. Le gestionnaire reste accessible sans ces restrictions.
+
+Pour une automatisation ou un tag NFC, utilisez l’identifiant affiché dans **Autres actions** avec `appliance_care.mark_serviced`. Les [exemples et la liste des actions](README.md#services) détaillent le ciblage et les permissions.
+
+Les traductions française et anglaise sont fournies. Le [guide de contribution](CONTRIBUTING.md) explique comment ajouter une langue sans modifier le code.

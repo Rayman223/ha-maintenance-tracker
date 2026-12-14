@@ -3,7 +3,8 @@
 import pytest
 from custom_components.appliance_care.api import query
 from custom_components.appliance_care.const import DOMAIN
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.core import Context
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
 
 
 async def test_create_and_use_task(hass, manual_entry, setup_integration):
@@ -103,3 +104,52 @@ async def test_batch(hass, manual_entry, setup_integration):
     await hass.async_block_till_done()
     assert len(manual_entry.runtime_data.data.tasks) == 3
     assert len({t.unique_id for t in manual_entry.subentries.values()}) == 3
+
+
+async def test_restore_keeps_available_ref(hass, manual_entry, setup_integration):
+    """Restoring a renamed task retains its original automation handle."""
+    await setup_integration(manual_entry)
+    doc = await query(hass, "export", {})
+    appliance = doc["appliances"][0]
+    appliance["name"] = "Other"
+    appliance["tasks"][0]["ref"] = "before_rename"
+    await query(hass, "restore", {"document": doc, "selected": ["Other"]})
+    await hass.services.async_call(
+        DOMAIN, "mark_serviced", {"task": "before_rename"}, blocking=True
+    )
+    appliance["name"] = "Another"
+    await query(hass, "restore", {"document": doc, "selected": ["Another"]})
+    listing = await query(hass, "list", {})
+    assert sum(t["ref"] == "before_rename" for e in listing for t in e["tasks"]) == 1
+
+
+async def test_read_only_user(
+    hass, manual_entry, setup_integration, hass_read_only_user
+):
+    """A read-only user cannot change tasks or reset progress."""
+    await setup_integration(manual_entry)
+    ref = next(iter(manual_entry.subentries))
+    for action in ("delete_task", "mark_serviced", "snooze"):
+        with pytest.raises(Unauthorized):
+            await hass.services.async_call(
+                DOMAIN,
+                action,
+                {"task": ref},
+                blocking=True,
+                context=Context(user_id=hass_read_only_user.id),
+            )
+    assert manual_entry.runtime_data.journal()["rows"] == []
+
+
+async def test_restore_validates_all_first(hass, manual_entry, setup_integration):
+    """A bad second device must not cause a partial restore."""
+    await setup_integration(manual_entry)
+    doc = await query(hass, "export", {})
+    first = doc["appliances"][0]
+    first["name"] = "First"
+    doc["appliances"].append(
+        {**first, "name": "Bad", "config": {"detection_mode": "state"}}
+    )
+    with pytest.raises(ServiceValidationError):
+        await query(hass, "restore", {"document": doc, "selected": ["First", "Bad"]})
+    assert len(await query(hass, "list", {})) == 1

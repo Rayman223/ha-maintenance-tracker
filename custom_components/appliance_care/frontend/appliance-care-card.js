@@ -48,54 +48,95 @@ const sniffedTaskIds = (hass) =>
 const languages = new Map();
 function dictionary(language) {
   if (!languages.has(language)) {
-    const url = "/appliance_care/translations/" + encodeURIComponent(language) + ".json?v=" + VERSION;
-    languages.set(language, fetch(url).then(response => response.ok ? response.json() : {}));
+    const url =
+      "/appliance_care/translations/" +
+      encodeURIComponent(language) +
+      ".json?v=" +
+      VERSION;
+    languages.set(
+      language,
+      fetch(url)
+        .then((response) => {
+          if (response.ok) return response.json();
+          if (language === "en") throw Error("Missing English dictionary");
+          return {};
+        })
+        .catch((error) => {
+          languages.delete(language);
+          if (language === "en") throw error;
+          return {};
+        }),
+    );
   }
   return languages.get(language);
 }
 // Home Assistant may replace the native registry while booting. Define the
 // classes only after its root has registered with the final registry.
-function registerCards(){
-class Localized extends HTMLElement {
-  _strings = {};
-  async localize(hass) {
-    const locale = hass.selectedLanguage || hass.language || "en";
-    if (this.locale === locale) return;
-    this.locale = locale;
-    const base = locale.toLowerCase().split("-")[0];
-    try {
-      const [english, translated] = await Promise.all([dictionary("en"), dictionary(base)]);
-      if (this.locale !== locale) return;
-      this._strings = {...english, ...translated};
+function registerCards() {
+  class Localized extends HTMLElement {
+    _strings = {};
+    async localize(hass) {
+      const locale = hass.selectedLanguage || hass.language || "en";
+      if (this.locale === locale) return;
+      this.locale = locale;
+      const base = locale.toLowerCase().split("-")[0];
+      try {
+        const [english, translated] = await Promise.all([
+          dictionary("en"),
+          dictionary(base),
+        ]);
+        if (this.locale !== locale) return;
+        this._strings = { ...english, ...translated };
+      } catch {
+        languages.clear();
+        this.locale = null;
+        return;
+      }
       this._render();
-    } catch {
-      languages.clear();
-      this.locale = null;
+    }
+    t(key, vars = {}) {
+      return (this._strings[key] || key).replace(
+        /{(\w+)}/g,
+        (_, k) => vars[k] ?? "",
+      );
+    }
+    unit(value, kind) {
+      const n = Math.round(Math.abs(value) * 10) / 10;
+      const suffix = new Intl.PluralRules(this.locale).select(n);
+      const key = kind + "_" + suffix;
+      return this.t(this._strings[key] ? key : kind + "_other", {
+        n: n.toLocaleString(this.locale),
+      });
     }
   }
-  t(key, vars={}) {
-    return (this._strings[key] || key).replace(/{(\w+)}/g, (_,k)=>vars[k] ?? "");
-  }
-  unit(value, kind) {
-    const n = Math.round(Math.abs(value)*10)/10;
-    const suffix = new Intl.PluralRules(this.locale).select(n);
-    const key = kind + "_" + suffix;
-    return this.t(this._strings[key] ? key : kind+"_other", {n:n.toLocaleString(this.locale)});
-  }
-}
 
-const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
-const icon = name => `<ha-icon icon="${esc(name)}"></ha-icon>`;
-const option = (value,label,selected) => `<option value="${esc(value)}" ${value===selected?"selected":""}>${esc(label)}</option>`;
-const button = (action,label,id="",cls="") => `<button type="button" class="${cls}" data-action="${action}" data-id="${esc(id)}">${label}</button>`;
-const unique = values => [...new Set(values.filter(Boolean))];
-const download = (name,content,type) => {
- const a=document.createElement("a");
- a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();
- setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-};
-const csvCell=value=>'"'+String(value??"").replace(/^[\s]*[=+@-]/,m=>"'"+m).replaceAll('"','""')+'"';
-const css=`
+  const esc = (value) =>
+    String(value ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
+  const icon = (name) => `<ha-icon icon="${esc(name)}"></ha-icon>`;
+  const option = (value, label, selected) =>
+    `<option value="${esc(value)}" ${value === selected ? "selected" : ""}>${esc(label)}</option>`;
+  const button = (action, label, id = "", cls = "") =>
+    `<button type="button" class="${cls}" data-action="${action}" data-id="${esc(id)}"${action === "priority" || action === "tab" ? ' aria-pressed="' + (cls === "active") + '"' : ""}>${label}</button>`;
+  const unique = (values) => [...new Set(values.filter(Boolean))];
+  const download = (name, content, type) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([content], { type }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const csvCell = (value) =>
+    '"' +
+    String(value ?? "")
+      .replace(/^[\s]*[=+@-]/, (m) => "'" + m)
+      .replaceAll('"', '""') +
+    '"';
+  const css = `
  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:10px}
  .tile{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;border-radius:16px;padding:12px;overflow-wrap:anywhere;min-width:0}
  .tile>*{max-width:100%}.tile .meter{width:100%}
@@ -108,7 +149,7 @@ const css=`
  :host{display:block;--accent:var(--primary-color,#00796b);--ink:var(--primary-text-color,#20292b);--line:var(--divider-color,#dce1e0);--sub:var(--secondary-text-color,#627173);--paper:var(--card-background-color,#fff);--soft:color-mix(in srgb,var(--accent) 7%,var(--paper))}
  *{box-sizing:border-box}
  ha-card{display:block;padding:18px;color:var(--ink);font:inherit;container-type:inline-size}
- [hidden]{display:none!important}.stack,form,fieldset{display:grid;gap:12px;min-width:0}
+ :host([hidden]),[hidden],.message:empty{display:none!important}.stack,form,fieldset{display:grid;gap:12px;min-width:0}
  .line,nav,header,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
  header,footer{justify-content:space-between}
  h2,h3,p{margin:0;overflow-wrap:anywhere}h2{font-size:1.28rem;font-weight:600;letter-spacing:-.03em}h3{font-size:1rem}
@@ -126,6 +167,13 @@ const css=`
  label{font-size:.92em;display:block}label input,label select,label textarea{margin-top:5px}
  fieldset{border:1px solid var(--line);border-radius:12px}
  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:8px}
+ .filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .filters input{grid-column:1/-1}
+ .priorities{display:flex;flex-wrap:wrap;gap:4px;justify-content:space-between}
+ .priorities button{padding:4px 6px;font-size:.85em;border:none;background:transparent;color:var(--sub)}
+ .priorities button:is(.active,:hover){background:var(--soft);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+ button[data-action=done]:not(.plain){background:var(--soft);color:var(--accent);border-color:transparent}
+ details>summary{cursor:pointer;padding:9px 0}
  .summary{display:grid;grid-template-columns:repeat(3,1fr);padding:10px;border-radius:14px;gap:4px}
  .summary button{color:var(--ink);font-size:.85em;background:none;border:1px solid transparent;padding:4px}
  .summary .active{border-color:var(--accent)}
@@ -146,514 +194,1114 @@ const css=`
  @container (max-width:350px){.summary{padding:5px}nav button{font-size:.8em}button{padding:8px}.actions{justify-content:start}}
 `;
 
-const defaults={before:3,mode:"manager",count:8,show_counter:true,show_progress:true,show_name:true,show_age:true,show_summary:true,tile_background:true,circular:true};
-class ApplianceCard extends Localized {
- priority(t){
-  if(isUnavailable(t))return "unavailable";
-  const p=t.attributes.progress||0;
-  return t.state==="overdue"?"critical":p>=80?"high":p>=60?"medium":"low";
- }
- tone(t){return ({low:"var(--success-color,#168456)",medium:"#aa8200",high:"#ce6600",critical:"var(--error-color,#c34234)"})[this.priority(t)]||"var(--sub)"}
- visible(tasks){
-  const c=this._config;
-  return tasks.filter(t=>{
-   if(isUnavailable(t))return true;
-   const due=t.attributes.next_due;
-   if(t.state==="overdue"){
-    if(!due||c.after==null||c.after==="")return true;
-    return this.daysTo(due)>=-Number(c.after);
-   }
-   if(c.only_due)return false;
-   return due?this.daysTo(due)<=c.before:t.state==="due_soon";
-  }).slice(0,Math.max(1,Math.min(8,c.count)));
- }
- daysTo(value){
-   const date=new Intl.DateTimeFormat("sv-SE",{timeZone:this._hass?.config?.time_zone,year:"numeric",month:"2-digit",day:"2-digit"});
-   return (Date.parse(date.format(new Date(value)))-Date.parse(date.format(new Date())))/86400000;
- }
- get mode(){return this._config.mode||"manager"}
- dial(t){
-  const n=Math.max(0,Math.min(100,Number(t.attributes.progress)||0));
-  return `<span class="dial" style="--pct:${n}%;--face:${this._config.dial_background?"var(--soft)":"var(--paper)"}" role="img" aria-label="${n}%"><span>${icon(t.attributes.task_icon||"mdi:wrench")}</span></span>`;
- }
- mini(t){
-   const c=this._config,a=t.attributes,id=t.entity_id,badge=this.mode==="badge";
-   const n=Math.round(a.progress||0);
-   const usage=["cycles","hours","days"].filter(k=>a[k+"_limit"]).map(k=>this.unit(a[k+"_since_service"]||0,k.slice(0,-1))+" / "+a[k+"_limit"]).join(" · ");
-   const label=a.task||a.friendly_name||id;
-   const title=esc(label+" · "+this.hint(t));
-   const symbol=c.circular&&c.show_progress?this.dial(t):icon(a.task_icon||"mdi:wrench");
-   const controls=isUnavailable(t)?"":button("done",icon("mdi:check")+`<span class="sr">${this.t("done")} ${esc(label)}</span>`,id,"plain");
-   return `<div class="tile ${badge?"badge":""}" style="--tone:${this.tone(t)};background:${c.tile_background?"var(--soft)":"transparent"}">
-   <button class="plain" type="button" title="${title}" aria-label="${title}" data-action="info" data-id="${esc(id)}">${symbol}</button>
-   ${c.show_progress?`<b style="color:var(--tone)">${isUnavailable(t)?this.t("unavailable"):n+"%"}</b>`:""}
-   ${!c.circular&&c.show_progress?`<div class="meter"><i style="width:${n}%"></i></div>`:""}
-   ${!badge&&c.show_name?`<strong>${esc(label)}</strong>`:""}
-   ${!badge&&c.show_age?`<small>${esc(usage)}</small>`:""}
-   ${!badge&&c.show_summary?`<small>${esc(this.hint(t))}</small>`:""}
-   ${!badge&&c.show_notes?`<small>${esc(a.instructions)}</small>`:""}
-   ${!badge&&c.show_urgency?`<span class="pill">${this.t(this.priority(t))}</span>`:""}${controls}</div>`;
- }
- serviceDialog(id){
-  const task=this._hass.states[id];
-  this.panel=()=>`<form data-kind="done" data-id="${esc(id)}"><h3>${esc(task.attributes.task)}</h3>
-   <small>${this.t("ref")} · ${esc(task.attributes.task_ref)}</small>
-   ${this.field("date",this.dateInput(),"date",`required max="${this.dateInput()}"`)}
-   ${this.field("note") }${this.field("part") }${this.field("cost","","number","min=0 max=1000000 step=0.01")}
-   <footer>${button("cancel",this.t("cancel"))}<button class="primary">${this.t("confirm")}</button></footer></form>`;
-  this._render();
- }
- async taskAction(action,id){
-  if(action==="later"){
-   await this._hass.callService(PLATFORM,"snooze",{},{entity_id:id});return this.close(true);
-  }
-  const list=await this.refreshCatalog();
-  if(action==="settings"){
-    this.settingsEntry=list.find(e=>e.id===id)||list[0];
-    if(!this.settingsEntry)throw Error();
-    this.panel=()=>this.settingsPanel(list);
-  }else{
-    const t=list.flatMap(a=>a.tasks).find(t=>t.sensor===id);
-    if(!t)throw Error();
-    const ref=esc(t.ref),name=esc(t.config.name);
-    if(action==="options"){
-     this.panel=()=>`<h3>${name}</h3><small>${this.t("ref")} · ${ref}</small>${["edit","duplicate","delete"].map(k=>button(k,this.t(k),id)).join("")}${button("cancel",this.t("cancel"))}`;
-    }else{
-     this.panel=()=>`<form data-kind="${action}" data-id="${ref}"><h3>${name}</h3>
-       ${action==="edit"?this.taskFields(t.config,true):action==="duplicate"?this.field("name",t.config.name+" · "+this.t("copy"),"text","required"):this.t("remove_warning")}
-       <footer>${button("cancel",this.t("cancel"))}<button class="primary">${this.t(action)}</button></footer></form>`;
+  const defaults = {
+    before: 3,
+    mode: "manager",
+    count: 8,
+    show_counter: true,
+    show_progress: true,
+    show_name: true,
+    show_age: true,
+    show_summary: true,
+    tile_background: true,
+    circular: true,
+  };
+  class ApplianceCard extends Localized {
+    priority(t) {
+      if (isUnavailable(t)) return "unavailable";
+      const p = t.attributes.progress || 0;
+      return t.state === "overdue"
+        ? "critical"
+        : p >= 80
+          ? "high"
+          : p >= 60
+            ? "medium"
+            : "low";
     }
-  }
-  this._render();
- }
- settingsPanel(list){
-  const a=this.settingsEntry,s=a.settings;
-  const targets=unique([...Object.keys(this._hass.services.notify||{}).filter(n=>n==="notify"||n.startsWith("mobile_app_")),...s.targets]);
-  return `<form data-kind="settings" data-id="${esc(a.id)}"><h3>${this.t("notifications")}</h3>
-  <select name="settingsDevice">${list.map(e=>option(e.id,e.name,a.id)).join("")}</select>
-  ${this.checkbox("enabled",s.enabled,"notify")}${this.checkbox("persistent",s.persistent)}${this.checkbox("prealert",s.prealert)}
-  <label>${this.t("hour")}<select name="hour">${option("",this.t("instant"))}${Array.from({length:24},(_,i)=>option(i,String(i).padStart(2,"0")+":00",s.hour)).join("")}</select></label>
-  <fieldset><legend>${this.t("targets")}</legend>${targets.map(k=>`<label><input type="checkbox" name="targets" value="${esc(k)}" ${s.targets.includes(k)?"checked":""}>${esc(k)}</label>`).join("")}</fieldset>
-  ${this.checkbox("every_device",false)}${this.submitButtons()}</form>`;
- }
- async taskSubmit(form){
-  const kind=form.dataset.kind,id=form.dataset.id,d=new FormData(form);
-  if(kind==="settings"){
-   await this.rpc("settings",{entry_id:id,all:d.has("every_device"),settings:{enabled:d.has("enabled"),persistent:d.has("persistent"),prealert:d.has("prealert"),hour:d.get("hour")===""?null:+d.get("hour"),targets:d.getAll("targets")}});
-  }else if(kind==="done"){
-    const payload={note:d.get("note"),part:d.get("part"),cost:Number(d.get("cost"))};
-    if(d.get("date")!==this.dateInput())payload.serviced_at=d.get("date")+" 00:00:00";
-    await this._hass.callService(PLATFORM,"mark_serviced",payload,{entity_id:id});
-  }else{
-    const payload=kind==="edit"?this.readTask(form):kind==="duplicate"?{name:d.get("name")}:{};
-    await this._hass.callService(PLATFORM,kind+"_task",{task:id,...payload});
-  }
-  this.close(true);
- }
- devicePicker(){
-  const devices=Object.entries(this._hass.devices||{}).filter(([,d])=>d.name||d.name_by_user);
-  return `<label>${this.t("device_source")}<select name="existing">${option("",this.t("custom"))}${devices.map(([key])=>option(key,this.deviceName(key))).join("")}</select></label>`;
- }
- suggest(el,form){
-  if(el.name==="existing"&&el.value){
-   const f=form.elements;
-   f.appliance.value=this.deviceName(el.value);
-   const sources=Object.values(this._hass.entities||{}).filter(e=>e.device_id===el.value&&this._hass.states[e.entity_id]);
-   const power=sources.find(e=>e.entity_id.startsWith("sensor.")&&this._hass.states[e.entity_id].attributes.device_class==="power");
-   const binary=sources.find(e=>/^(binary_sensor|switch)\./.test(e.entity_id));
-   f.detection.value=power?"threshold":binary?"state":"none";f.source.value=(power||binary)?.entity_id||"";
-   this.changedField(f.detection);
-  }
-  if(el.name!=="preset")return;
-  const container=form.querySelector("[data-fields]");
-  if(el.checked){
-   container.querySelector("[data-task]:not([data-preset])")?.remove();
-   const data=this.presets.find(x=>x.key===el.value);
-   container.insertAdjacentHTML("beforeend",this.taskFields(data));
-   container.lastElementChild.dataset.preset=el.value;
-  }else{
-   container.querySelector(`[data-preset="${el.value}"]`)?.remove();
-   if(!container.children.length)container.innerHTML=this.taskFields();
-  }
-  this.bindFields();
- }
- templates(){
-  this.presets=[
-   ["washer","drum","cycles",30,"washing-machine"],["washer","drain","cycles",100,"filter"],["washer","scale","days",180,"water"],
-   ["dryer","lint","cycles",1,"tumble-dryer"],["dryer","condenser","cycles",30,"tumble-dryer"],
-   ["kitchen","coffee","days",90,"coffee-maker"],["kitchen","oven","days",30,"stove"],["kitchen","fridge","days",30,"fridge"],["kitchen","dishwasher","cycles",30,"dishwasher"],
-   ["cleaning","brush","hours",20,"robot-vacuum"],["cleaning","vacuum","days",90,"vacuum"],
-   ["climate","air","days",90,"air-filter"],["climate","vent","days",60,"fan"],
-   ["garden","mower","hours",25,"robot-mower"],["garden","pool","days",7,"pool"],["garden","irrigation","days",30,"sprinkler"],
-   ["office","pc","days",180,"desktop-tower"],["auto","tires","days",30,"car-tire-alert"],["auto","vehicle","days",365,"car-wrench"],
-   ["house","linen","days",14,"bed"],["house","water","days",90,"water"]
-  ].map(([category,key,type,n,symbol])=>({key,category:this.t(category),name:this.t(key),icon:"mdi:"+symbol,["limit_"+type]:n}));
-  return `<details><summary>${this.t("templates")}</summary><small>${this.t("template_help")}</small>${unique(this.presets.map(t=>t.category)).map(c=>`<h3>${esc(c)}</h3>${this.presets.filter(t=>t.category===c).map(t=>`<label><input type="checkbox" name="preset" value="${t.key}"> ${icon(t.icon)} ${esc(t.name)}</label>`).join("")}`).join("")}</details>`;
- }
- headerAction(){return this.admin?button("add",icon("mdi:plus")+" "+this.t("add"),"","primary"):""}
- dateInput(){
-   return new Intl.DateTimeFormat("sv-SE",{timeZone:this._hass.config.time_zone,year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
- }
- field(key,value="",type="text",attrs="",label=key){
-  return `<label>${this.t(label)}<input name="${key}" type="${type}" value="${esc(value)}" ${attrs}></label>`;
- }
- checkbox(key,checked,label=key){return `<label><input type="checkbox" name="${key}" ${checked?"checked":""}> ${this.t(label)}</label>`}
- submitButtons(){return `<footer>${button("cancel",this.t("cancel"))}<button class="primary" type="submit">${this.t("save")}</button></footer>`}
- taskFields(data={},edit=false){
-  return `<fieldset data-task><legend>${this.t("tasks")}</legend>
-  <div class="line"><ha-icon data-symbol icon="${esc(data.icon||"mdi:wrench")}"></ha-icon><strong data-preview>${esc(data.name)}</strong></div>
-  ${this.field("name",data.name,"text","required maxlength=150")}
-  <div class="grid">${this.field("category",data.category)}<label>${this.t("icon")}
-  <input name="icon" value="${esc(data.icon||"mdi:wrench")}" pattern="mdi:[a-z0-9-]+" required>
+    tone(t) {
+      return (
+        {
+          low: "var(--success-color,#168456)",
+          medium: "#aa8200",
+          high: "#ce6600",
+          critical: "var(--error-color,#c34234)",
+        }[this.priority(t)] || "var(--sub)"
+      );
+    }
+    visible(tasks) {
+      const c = this._config;
+      return tasks
+        .filter((t) => {
+          if (isUnavailable(t)) return true;
+          const due = t.attributes.next_due;
+          if (t.state === "overdue") {
+            if (!due || c.after == null || c.after === "") return true;
+            return this.daysTo(due) >= -Number(c.after);
+          }
+          if (c.only_due) return false;
+          return due ? this.daysTo(due) <= c.before : t.state === "due_soon";
+        })
+        .slice(0, Math.max(1, Math.min(8, c.count)));
+    }
+    daysTo(value) {
+      const date = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: this._hass?.config?.time_zone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      });
+      return (
+        (Date.parse(date.format(new Date(value))) -
+          Date.parse(date.format(new Date()))) /
+        86400000
+      );
+    }
+    get mode() {
+      return this._config.mode || "manager";
+    }
+    dial(t) {
+      const n = Math.max(0, Math.min(100, Number(t.attributes.progress) || 0));
+      return `<span class="dial" style="--pct:${n}%;--face:${this._config.dial_background ? "var(--soft)" : "var(--paper)"}" role="img" aria-label="${n}%"><span>${icon(t.attributes.task_icon || "mdi:wrench")}</span></span>`;
+    }
+    mini(t) {
+      const c = this._config,
+        a = t.attributes,
+        id = t.entity_id,
+        badge = this.mode === "badge";
+      const n = Math.round(a.progress || 0);
+      const usage = ["cycles", "hours", "days"]
+        .filter((k) => a[k + "_limit"])
+        .map(
+          (k) =>
+            this.unit(a[k + "_since_service"] || 0, k.slice(0, -1)) +
+            " / " +
+            a[k + "_limit"],
+        )
+        .join(" · ");
+      const label = a.task || a.friendly_name || id;
+      const title = esc(label + " · " + this.hint(t));
+      const symbol =
+        c.circular && c.show_progress
+          ? this.dial(t)
+          : icon(a.task_icon || "mdi:wrench");
+      const controls = isUnavailable(t)
+        ? ""
+        : button(
+            "done",
+            icon("mdi:check") +
+              `<span class="sr">${this.t("done")} ${esc(label)}</span>`,
+            id,
+            "plain",
+          );
+      return `<div class="tile ${badge ? "badge" : ""}" style="--tone:${this.tone(t)};background:${c.tile_background ? "var(--soft)" : "transparent"}">
+   <button class="plain" type="button" title="${title}" aria-label="${title}" data-action="info" data-id="${esc(id)}">${symbol}</button>
+   ${c.show_progress ? `<b style="color:var(--tone)">${isUnavailable(t) ? this.t("unavailable") : n + "%"}</b>` : ""}
+   ${!c.circular && c.show_progress ? `<div class="meter"><i style="width:${n}%"></i></div>` : ""}
+   ${!badge && c.show_name ? `<strong>${esc(label)}</strong>` : ""}
+   ${!badge && c.show_age ? `<small>${esc(usage)}</small>` : ""}
+   ${!badge && c.show_summary ? `<small>${esc(this.hint(t))}</small>` : ""}
+   ${!badge && c.show_notes ? `<small>${esc(a.instructions)}</small>` : ""}
+   ${!badge && c.show_urgency ? `<span class="pill">${this.t(this.priority(t))}</span>` : ""}${controls}</div>`;
+    }
+    serviceDialog(id) {
+      const task = this._hass.states[id];
+      this.panel =
+        () => `<form data-kind="done" data-id="${esc(id)}"><h3>${esc(task.attributes.task)}</h3>
+   <small>${this.t("ref")} · ${esc(task.attributes.task_ref)}</small>
+   ${this.field("date", this.dateInput(), "date", `required max="${this.dateInput()}"`)}
+   ${this.field("note")}${this.field("part")}${this.field("cost", "", "number", "min=0 max=1000000 step=0.01")}
+   <footer>${button("cancel", this.t("cancel"))}<button class="primary">${this.t("confirm")}</button></footer></form>`;
+      this._render();
+    }
+    async taskAction(action, id) {
+      if (action === "later") {
+        await this._hass.callService(PLATFORM, "snooze", {}, { entity_id: id });
+        return this.close(true);
+      }
+      const list = await this.refreshCatalog();
+      if (action === "settings") {
+        this.settingsEntry = list.find((e) => e.id === id) || list[0];
+        if (!this.settingsEntry) throw Error();
+        this.panel = () => this.settingsPanel(list);
+      } else {
+        const t = list.flatMap((a) => a.tasks).find((t) => t.sensor === id);
+        if (!t) throw Error();
+        const ref = esc(t.ref),
+          name = esc(t.config.name);
+        if (action === "options") {
+          this.panel = () =>
+            `<h3>${name}</h3><small>${this.t("ref")} · ${ref}</small>${["edit", "duplicate", "delete"].map((k) => button(k, this.t(k), id)).join("")}${button("cancel", this.t("cancel"))}`;
+        } else {
+          this.panel =
+            () => `<form data-kind="${action}" data-id="${ref}"><h3>${name}</h3>
+       ${action === "edit" ? this.taskFields(t.config, true) : action === "duplicate" ? this.field("name", t.config.name + " · " + this.t("copy"), "text", "required") : this.t("remove_warning")}
+       <footer>${button("cancel", this.t("cancel"))}<button class="primary">${this.t(action)}</button></footer></form>`;
+        }
+      }
+      this._render();
+    }
+    settingsPanel(list) {
+      const a = this.settingsEntry,
+        s = a.settings;
+      const targets = unique([
+        ...Object.keys(this._hass.services.notify || {}).filter(
+          (n) => n === "notify" || n.startsWith("mobile_app_"),
+        ),
+        ...s.targets,
+      ]);
+      return `<form data-kind="settings" data-id="${esc(a.id)}"><h3>${this.t("notifications")}</h3>
+  <select name="settingsDevice">${list.map((e) => option(e.id, e.name, a.id)).join("")}</select>
+  ${this.checkbox("enabled", s.enabled, "notify")}${this.checkbox("persistent", s.persistent)}${this.checkbox("prealert", s.prealert)}
+  <label>${this.t("hour")}<select name="hour">${option("", this.t("instant"))}${Array.from({ length: 24 }, (_, i) => option(i, String(i).padStart(2, "0") + ":00", s.hour)).join("")}</select></label>
+  <fieldset><legend>${this.t("targets")}</legend>${targets.map((k) => `<label><input type="checkbox" name="targets" value="${esc(k)}" ${s.targets.includes(k) ? "checked" : ""}>${esc(k)}</label>`).join("")}</fieldset>
+  ${this.checkbox("every_device", false)}${this.submitButtons()}</form>`;
+    }
+    async taskSubmit(form) {
+      const kind = form.dataset.kind,
+        id = form.dataset.id,
+        d = new FormData(form);
+      if (kind === "settings") {
+        await this.rpc("settings", {
+          entry_id: id,
+          all: d.has("every_device"),
+          settings: {
+            enabled: d.has("enabled"),
+            persistent: d.has("persistent"),
+            prealert: d.has("prealert"),
+            hour: d.get("hour") === "" ? null : +d.get("hour"),
+            targets: d.getAll("targets"),
+          },
+        });
+      } else if (kind === "done") {
+        const payload = {
+          note: d.get("note"),
+          part: d.get("part"),
+          cost: Number(d.get("cost")),
+        };
+        if (d.get("date") !== this.dateInput())
+          payload.serviced_at = d.get("date") + " 00:00:00";
+        await this._hass.callService(PLATFORM, "mark_serviced", payload, {
+          entity_id: id,
+        });
+      } else {
+        const payload =
+          kind === "edit"
+            ? this.readTask(form)
+            : kind === "duplicate"
+              ? { name: d.get("name") }
+              : {};
+        await this._hass.callService(
+          PLATFORM,
+          kind === "edit" ? "update_task" : kind + "_task",
+          { task: id, ...payload },
+        );
+      }
+      this.close(true);
+    }
+    devicePicker() {
+      const devices = Object.entries(this._hass.devices || {}).filter(
+        ([, d]) => d.name || d.name_by_user,
+      );
+      return `<label>${this.t("device_source")}<select name="existing">${option("", this.t("custom"))}${devices.map(([key]) => option(key, this.deviceName(key))).join("")}</select></label>`;
+    }
+    suggest(el, form) {
+      if (el.name === "existing" && el.value) {
+        const f = form.elements;
+        f.appliance.value = this.deviceName(el.value);
+        const sources = Object.values(this._hass.entities || {}).filter(
+          (e) => e.device_id === el.value && this._hass.states[e.entity_id],
+        );
+        const power = sources.find(
+          (e) =>
+            e.entity_id.startsWith("sensor.") &&
+            this._hass.states[e.entity_id].attributes.device_class === "power",
+        );
+        const binary = sources.find((e) =>
+          /^(binary_sensor|switch)\./.test(e.entity_id),
+        );
+        f.detection.value = power ? "threshold" : binary ? "state" : "none";
+        f.source.value = (power || binary)?.entity_id || "";
+        this.changedField(f.detection);
+      }
+      if (el.name !== "preset") return;
+      const container = form.querySelector("[data-fields]");
+      if (el.checked) {
+        const draft = container.querySelector("[data-task]:not([data-preset])");
+        if (draft && !draft.dataset.modified) draft.remove();
+        const data = this.presets.find((x) => x.key === el.value);
+        container.insertAdjacentHTML("beforeend", this.taskFields(data));
+        container.lastElementChild.dataset.preset = el.value;
+      } else {
+        container.querySelector(`[data-preset="${el.value}"]`)?.remove();
+        if (!container.children.length) container.innerHTML = this.taskFields();
+      }
+      this.bindFields();
+    }
+    templates() {
+      this.presets = [
+        ["washer", "drum", "cycles", 30, "washing-machine"],
+        ["washer", "drain", "cycles", 100, "filter"],
+        ["washer", "scale", "days", 180, "water"],
+        ["dryer", "lint", "cycles", 1, "tumble-dryer"],
+        ["dryer", "condenser", "cycles", 30, "tumble-dryer"],
+        ["kitchen", "coffee", "days", 90, "coffee-maker"],
+        ["kitchen", "oven", "days", 30, "stove"],
+        ["kitchen", "fridge", "days", 30, "fridge"],
+        ["kitchen", "dishwasher", "cycles", 30, "dishwasher"],
+        ["cleaning", "brush", "hours", 20, "robot-vacuum"],
+        ["cleaning", "vacuum", "days", 90, "vacuum"],
+        ["climate", "air", "days", 90, "air-filter"],
+        ["climate", "vent", "days", 60, "fan"],
+        ["garden", "mower", "hours", 25, "robot-mower"],
+        ["garden", "pool", "days", 7, "pool"],
+        ["garden", "irrigation", "days", 30, "sprinkler"],
+        ["office", "pc", "days", 180, "desktop-tower"],
+        ["auto", "tires", "days", 30, "car-tire-alert"],
+        ["auto", "vehicle", "days", 365, "car-wrench"],
+        ["house", "linen", "days", 14, "bed"],
+        ["house", "water", "days", 90, "water"],
+      ].map(([category, key, type, n, symbol]) => ({
+        key,
+        category: this.t(category),
+        name: this.t(key),
+        icon: "mdi:" + symbol,
+        ["limit_" + type]: n,
+      }));
+      return `<details><summary>${this.t("templates")}</summary><small>${this.t("template_help")}</small>${unique(
+        this.presets.map((t) => t.category),
+      )
+        .map(
+          (c) =>
+            `<h3>${esc(c)}</h3>${this.presets
+              .filter((t) => t.category === c)
+              .map(
+                (t) =>
+                  `<label><input type="checkbox" name="preset" value="${t.key}"> ${icon(t.icon)} ${esc(t.name)}</label>`,
+              )
+              .join("")}`,
+        )
+        .join("")}</details>`;
+    }
+    headerAction() {
+      return this.admin
+        ? button("add", icon("mdi:plus") + " " + this.t("add"), "", "primary")
+        : "";
+    }
+    dateInput() {
+      return new Intl.DateTimeFormat("sv-SE", {
+        timeZone: this._hass.config.time_zone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
+    }
+    field(key, value = "", type = "text", attrs = "", label = key) {
+      return `<label>${this.t(label)}<input name="${key}" type="${type}" value="${esc(value)}" ${attrs}></label>`;
+    }
+    checkbox(key, checked, label = key) {
+      return `<label><input type="checkbox" name="${key}" ${checked ? "checked" : ""}> ${this.t(label)}</label>`;
+    }
+    submitButtons() {
+      return `<footer>${button("cancel", this.t("cancel"))}<button class="primary" type="submit">${this.t("save")}</button></footer>`;
+    }
+    taskFields(data = {}, edit = false) {
+      return `<fieldset data-task><legend>${this.t("tasks")}</legend>
+  <div class="line"><ha-icon data-symbol icon="${esc(data.icon || "mdi:wrench")}"></ha-icon><strong data-preview>${esc(data.name)}</strong></div>
+  ${this.field("name", data.name, "text", "required maxlength=150")}
+  <div class="grid">${this.field("category", data.category)}<label>${this.t("icon")}
+  <input name="icon" value="${esc(data.icon || "mdi:wrench")}" pattern="mdi:[a-z0-9]+(-[a-z0-9]+)*" required>
   <ha-icon-picker></ha-icon-picker></label></div>
   <small>${this.t("limits")}</small><div class="grid">
-  ${["cycles","hours","days"].map(k=>this.field("limit_"+k,data["limit_"+k]||"","number",`min="${k==="hours"?0.5:1}" step="${k==="hours"?0.5:1}" max="1000000"`)).join("")}
+  ${["cycles", "hours", "days"].map((k) => this.field("limit_" + k, data["limit_" + k] || "", "number", `min="${k === "hours" ? 0.5 : 1}" step="${k === "hours" ? 0.5 : 1}" max="1000000"`)).join("")}
   </div><small data-runtime hidden>${this.t("limit_warning")}</small>
-  ${edit?"":this.field("initial_date",data.initial_date||this.dateInput(),"date",`max="${this.dateInput()}"`,"last")}
+  ${edit ? "" : this.field("initial_date", data.initial_date || this.dateInput(), "date", `max="${this.dateInput()}"`, "last")}
   <label>${this.t("instructions")}<textarea name="instructions">${esc(data.instructions)}</textarea></label>
   <details><summary>${this.t("advanced")}</summary><div class="stack">
-  ${this.checkbox("notify",data.notify!==false)}
-  <label>${this.t("warn_mode")}<select name="warn_mode">${option("ratio",this.t("by_ratio"))}${option("days",this.t("by_days"),data.warn_days==null?"":"days")}</select></label>
-  ${this.field("warn_ratio",data.warn_ratio??90,"number","min=50 max=100 required")}
-  ${this.field("warn_days",data.warn_days??2,"number","min=0 max=3650")}
+  ${this.checkbox("notify", data.notify !== false)}
+  <label>${this.t("warn_mode")}<select name="warn_mode">${option("ratio", this.t("by_ratio"))}${option("days", this.t("by_days"), data.warn_days == null ? "" : "days")}</select></label>
+  ${this.field("warn_ratio", data.warn_ratio ?? 90, "number", "min=50 max=100 required")}
+  ${this.field("warn_days", data.warn_days ?? 2, "number", "min=0 max=3650")}
   </div></details></fieldset>`;
- }
- bindFields(){
-  for(const picker of this.shadowRoot.querySelectorAll("ha-icon-picker")){
-   if(picker.dataset.bound)continue;picker.dataset.bound="1";
-   const input=picker.previousElementSibling;
-   picker.hass=this._hass;picker.value=input.value;
-   if(customElements.get("ha-icon-picker"))input.hidden=true;
-   picker.addEventListener("value-changed",e=>{input.value=e.detail.value||"mdi:wrench";this.taskPreview(input)});
-  }
-  for(const set of this.shadowRoot.querySelectorAll("[data-task]"))this.taskPreview(set.querySelector("input"));
-  const select=this.shadowRoot.querySelector("[name=entry]");
-  if(select)this.changedField(select);
- }
- taskPreview(el){
-  const set=el.closest("[data-task]");if(!set)return;
-  const get=k=>set.querySelector(`[name="${k}"]`);
-  set.querySelector("[data-symbol]").setAttribute("icon",get("icon").value);
-  const summary=["cycle","hour","day"].flatMap(k=>get("limit_"+k+"s").value?[this.unit(+get("limit_"+k+"s").value,k)]:[]);
-  set.querySelector("[data-preview]").textContent=[get("name").value,...summary].filter(Boolean).join(" · ");
-  set.querySelector("[data-runtime]").hidden=!get("limit_hours").value;
-  get("warn_days").parentNode.hidden=get("warn_mode").value!=="days";
- }
- changedField(el){
-  const form=el.closest("form");if(!form?.elements.entry)return;
-  const fresh=form.elements.entry.value==="new";
-  form.querySelector("[data-appliance]").hidden=!fresh;
-  form.querySelector("[data-appliance]").disabled=!fresh;
-  const mode=form.elements.detection.value;
-  for(const key of ["source","power","states"]){
-    const field=form.elements[key];
-    field.disabled=mode==="none"||(key==="power"&&mode!=="threshold")||(key==="states"&&mode!=="state");
-    field.parentElement.hidden=field.disabled;
-  }
-  this.suggest?.(el,form);
- }
- readTask(set){
-  const get=k=>set.querySelector(`[name="${k}"]`);
-  const data={};
-  for(const k of ["name","instructions","category","icon"])data[k]=get(k).value.trim();
-  for(const k of ["limit_cycles","limit_hours","limit_days","warn_ratio"])data[k]=Number(get(k).value);
-  data.notify=get("notify").checked;
-  data.warn_days=get("warn_mode").value==="days"?Number(get("warn_days").value):null;
-  if(get("initial_date")?.value)data.initial_date=get("initial_date").value;
-  if(!data.name||!(data.limit_cycles||data.limit_hours||data.limit_days))throw Object.assign(Error(),{code:"invalid_data"});
-  return data;
- }
- async extra(action,id){
-  if(action!=="add")return this.taskAction?.(action,id);
-  const list=await this.refreshCatalog();
-  this.panel=()=>`<form data-kind="create">
+    }
+    bindFields() {
+      for (const picker of this.shadowRoot.querySelectorAll("ha-icon-picker")) {
+        if (picker.dataset.bound) continue;
+        picker.dataset.bound = "1";
+        const input = picker.previousElementSibling;
+        picker.hass = this._hass;
+        picker.value = input.value;
+        if (customElements.get("ha-icon-picker")) input.hidden = true;
+        picker.addEventListener("value-changed", (e) => {
+          input.value = e.detail.value || "mdi:wrench";
+          this.onInput(input);
+        });
+      }
+      for (const set of this.shadowRoot.querySelectorAll("[data-task]"))
+        this.taskPreview(set.querySelector("input"));
+      const select = this.shadowRoot.querySelector("[name=entry]");
+      if (select) this.changedField(select);
+    }
+    taskPreview(el) {
+      const set = el.closest("[data-task]");
+      if (!set) return;
+      const get = (k) => set.querySelector(`[name="${k}"]`);
+      set
+        .querySelector("[data-symbol]")
+        .setAttribute("icon", get("icon").value);
+      const summary = ["cycle", "hour", "day"].flatMap((k) =>
+        get("limit_" + k + "s").value
+          ? [this.unit(+get("limit_" + k + "s").value, k)]
+          : [],
+      );
+      set.querySelector("[data-preview]").textContent = [
+        get("name").value,
+        ...summary,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      set.querySelector("[data-runtime]").hidden = !get("limit_hours").value;
+      get("warn_days").parentNode.hidden = get("warn_mode").value !== "days";
+    }
+    changedField(el) {
+      const form = el.closest("form");
+      if (!form?.elements.entry) return;
+      const fresh = form.elements.entry.value === "new";
+      form.querySelector("[data-appliance]").hidden = !fresh;
+      form.querySelector("[data-appliance]").disabled = !fresh;
+      const mode = form.elements.detection.value;
+      for (const key of ["source", "power", "states"]) {
+        const field = form.elements[key];
+        field.disabled =
+          mode === "none" ||
+          (key === "power" && mode !== "threshold") ||
+          (key === "states" && mode !== "state");
+        field.parentElement.hidden = field.disabled;
+      }
+      this.suggest(el, form);
+    }
+    readTask(set) {
+      const get = (k) => set.querySelector(`[name="${k}"]`);
+      const data = {};
+      for (const k of ["name", "instructions", "category", "icon"])
+        data[k] = get(k).value.trim();
+      for (const k of [
+        "limit_cycles",
+        "limit_hours",
+        "limit_days",
+        "warn_ratio",
+      ])
+        data[k] = Number(get(k).value);
+      data.notify = get("notify").checked;
+      data.warn_days =
+        get("warn_mode").value === "days"
+          ? Number(get("warn_days").value)
+          : null;
+      if (get("initial_date")?.value)
+        data.initial_date = get("initial_date").value;
+      if (
+        !data.name ||
+        !(data.limit_cycles || data.limit_hours || data.limit_days)
+      )
+        throw Object.assign(Error(), { code: "invalid_data" });
+      return data;
+    }
+    async extra(action, id) {
+      if (action !== "add") return this.taskAction(action, id);
+      const list = await this.refreshCatalog();
+      this.panel = () => `<form data-kind="create">
    <h3>${this.t("add")}</h3>
-   <label>${this.t("new_hint")}<select name="entry">${list.map(a=>option(a.id,a.name)).join("")}
-   ${option("new",this.t("new_device"))}${option("general",this.t("general"))}</select></label>
+   <label>${this.t("new_hint")}<select name="entry">${list.map((a) => option(a.id, a.name)).join("")}
+   ${option("new", this.t("new_device"))}${option("general", this.t("general"))}</select></label>
    <fieldset data-appliance>
-   ${this.devicePicker?.()||""}
-   ${this.field("appliance","","text","required maxlength=150","empty_name")}
-   <label>${this.t("detection")}<select name="detection">${["none","threshold","state"].map(m=>option(m,this.t(m==="none"?"manual":m))).join("")}</select></label>
-   ${this.field("source","","text","list=entities required")}
-   <datalist id="entities">${Object.keys(this._hass.states).filter(k=>/^(sensor|binary_sensor|switch)\./.test(k)).map(k=>option(k,k)).join("")}</datalist>
-   ${this.field("power",10,"number","min=0 step=any required")}
-   ${this.field("states","on","text","required")}
+   ${this.devicePicker()}
+   ${this.field("appliance", "", "text", "required maxlength=150", "empty_name")}
+   <label>${this.t("detection")}<select name="detection">${["none", "threshold", "state"].map((m) => option(m, this.t(m === "none" ? "manual" : m))).join("")}</select></label>
+   ${this.field("source", "", "text", "list=entities required")}
+   <datalist id="entities">${Object.keys(this._hass.states)
+     .filter((k) => /^(sensor|binary_sensor|switch)\./.test(k))
+     .map((k) => option(k, k))
+     .join("")}</datalist>
+   ${this.field("power", 10, "number", "min=0 step=any required")}
+   ${this.field("states", "on", "text", "required")}
    </fieldset>
-   ${this.templates?.()||""}
+   ${this.templates()}
    <div data-fields class="stack">${this.taskFields()}</div>
    ${this.submitButtons()}</form>`;
-  this._render();
- }
- async submit(form){
-  if(form.dataset.kind!=="create")return this.taskSubmit?.(form);
-  const tasks=[...form.querySelectorAll("[data-task]")].map(s=>this.readTask(s));
-  const fields=form.elements;
-  let entry=fields.entry.value;
-  if(entry==="general")entry=this.catalog.find(a=>a.name===this.t("general"))?.id||"general";
-  if(entry==="new"||entry==="general"){
-   const config={name:entry==="general"?this.t("general"):fields.appliance.value.trim(),detection_mode:entry==="general"?"none":fields.detection.value};
-   if(config.detection_mode!=="none")config.source_entity=fields.source.value.trim();
-   if(config.detection_mode==="threshold")config.power_threshold=+fields.power.value;
-   if(config.detection_mode==="state")config.active_states=fields.states.value.split(",").map(s=>s.trim()).filter(Boolean);
-   await this.rpc("create",{config,tasks});
-  }else if(tasks.length===1)await this._hass.callService(PLATFORM,"create_task",{entry_id:entry,...tasks[0]});
-  else await this.rpc("batch",{entry_id:entry,tasks});
-  this.filters={};this.tab="tasks";this.close(true);
- }
- static getConfigElement(){return document.createElement(EDITOR_TAG)}
- static getStubConfig(){return {type:"custom:"+CARD_TAG}}
- _config={};filters={};tab="tasks";offset=0;period=30;month=0;catalog=[];revision=0;
- getCardSize(){return 3+(this.visibleCount||1)}
- setConfig(config){
-  if(config.entities&&!Array.isArray(config.entities))throw new TypeError("entities");
-  this._config={...defaults,...config};
-  this.registry=null;this.filters={};this.panel=null;
-  if(this._hass)this.hass=this._hass;
- }
- set hass(hass){
-  const old=this._hass;this._hass=hass;
-  this.localize(hass);
-  if(this.registry!==hass.entities||!this.ids){
-   this.registry=hass.entities;
-   this.ids=registryIds(hass,TASK_KEY);this.counters=registryIds(hass,COUNTER_KEY);
-   this.related=Object.values(hass.entities||{}).filter(e=>e.platform===PLATFORM&&e.entity_id.startsWith("sensor.")).map(e=>e.entity_id);
-  }else if(old?.devices===hass.devices && old.user===hass.user && this.related.length && [...this.related,...(this._config.entities||[]),this._config.counter_entity].every(id=>old.states[id]===hass.states[id]))return;
-  if(!this.panel)this._render();
- }
- _deviceId(tasks){
-  if(this._config.device)return this._config.device;
-  const ids=tasks.map(t=>this._hass.entities?.[t.entity_id]?.device_id);
-  return ids.length&&ids.every(id=>id===ids[0])?ids[0]:null;
- }
- deviceName(id){
-  const d=this._hass.devices?.[id];return d?.name_by_user||d?.name||"";
- }
- device(t){return this._hass.entities?.[t.entity_id]?.device_id}
- tasks(){
-  const h=this._hass;
-  const ids=this._config.entities?.length?this._config.entities:(this.ids.length?this.ids:(this.related.length?this.related.filter(id=>h.states[id]?.attributes?.task_ref):sniffedTaskIds(h)));
-  return ids.map(id=>h.states[id]).filter(t=>t&&(!this._config.device||this.device(t)===this._config.device))
-    .sort((a,b)=>(STATUS_ORDER[a.state]??9)-(STATUS_ORDER[b.state]??9)||(b.attributes.progress||0)-(a.attributes.progress||0));
- }
- rpc(op,data={}){return this._hass.callWS({type:"appliance_care/manage",op,data})}
- get admin(){return this._hass.user?.is_admin===true}
- async refreshCatalog(){
-   this.catalog=this.admin?await this.rpc("list"):[];
-   return this.catalog.filter(a=>!this._config.device||this._config.device===a.device);
- }
- selected(tasks){
-  const f=this.filters;
-  return tasks.filter(t=>(!f.priority||this.priority(t)===f.priority)&&(!f.device||this.device(t)===f.device)&&(!f.category||t.attributes.category===f.category)&&(!f.state||t.state===f.state)&&[t.attributes.task,this.deviceName(this.device(t)),t.attributes.category,t.attributes.instructions].join(" ").toLowerCase().includes((f.search||"").toLowerCase()));
- }
- date(value){
-  if(!value)return this.t("never");
-  return new Intl.DateTimeFormat(this.locale,{dateStyle:"medium",timeZone:this._hass.config.time_zone}).format(new Date(value));
- }
- money(value,currency=this._hass.config.currency){
-  return currency?new Intl.NumberFormat(this.locale,{style:"currency",currency}).format(value):String(value);
- }
- hint(t){
-   const a=t.attributes;
-   if(isUnavailable(t))return this.t("unavailable");
-   const key=["cycles","hours","days"].filter(k=>a[k+"_limit"]>0&&a[k+"_remaining"]!=null).sort((a1,b)=>a[a1+"_remaining"]/a[a1+"_limit"]-a[b+"_remaining"]/a[b+"_limit"])[0];
-   if(!key)return "";
-   const n=a[key+"_remaining"];
-   return this.t(n<0?"late":"remaining",{duration:this.unit(n,key.slice(0,-1))});
- }
- row(t){
-  const a=t.attributes,id=t.entity_id;
-  const p=Math.min(100,Math.max(0,Number(a.progress)||0));
-  return `<article style="--tone:${this.tone(t)}">
-  <div class="line">${this._config.circular&&this._config.show_progress?this.dial(t):icon(a.task_icon||"mdi:wrench-outline")}<div class="grow">
-  <small>${esc([this.deviceName(this.device(t)),a.category].filter(Boolean).join(" · "))}</small>
-  <h3>${button("info",esc(a.task||a.friendly_name||id),id,"plain")}</h3></div>
-  <span class="pill">${this.t(t.state==="overdue"&&a.next_due&&this.daysTo(a.next_due)===0&&a.days_remaining<=0&&a.days_limit?"due_today":t.state)} · ${p}%</span></div>
-  ${this._config.show_progress&&!this._config.circular?`<div class="meter"><i style="width:${p}%"></i></div>`:""}
+      this._render();
+    }
+    async submit(form) {
+      if (form.dataset.kind !== "create") return this.taskSubmit(form);
+      const tasks = [...form.querySelectorAll("[data-task]")].map((s) =>
+        this.readTask(s),
+      );
+      const fields = form.elements;
+      let entry = fields.entry.value;
+      if (entry === "general")
+        entry =
+          this.catalog.find((a) => a.name === this.t("general"))?.id ||
+          "general";
+      if (entry === "new" || entry === "general") {
+        const config = {
+          name:
+            entry === "general"
+              ? this.t("general")
+              : fields.appliance.value.trim(),
+          detection_mode: entry === "general" ? "none" : fields.detection.value,
+        };
+        if (config.detection_mode !== "none")
+          config.source_entity = fields.source.value.trim();
+        if (config.detection_mode === "threshold")
+          config.power_threshold = +fields.power.value;
+        if (config.detection_mode === "state")
+          config.active_states = fields.states.value
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+        await this.rpc("create", { config, tasks });
+      } else if (tasks.length === 1)
+        await this._hass.callService(PLATFORM, "create_task", {
+          entry_id: entry,
+          ...tasks[0],
+        });
+      else await this.rpc("batch", { entry_id: entry, tasks });
+      this.filters = {};
+      this.tab = "tasks";
+      this.close(true);
+    }
+    static getConfigElement() {
+      return document.createElement(EDITOR_TAG);
+    }
+    static getStubConfig() {
+      return { type: "custom:" + CARD_TAG };
+    }
+    _config = {};
+    filters = {};
+    tab = "tasks";
+    offset = 0;
+    period = 30;
+    month = 0;
+    catalog = [];
+    getCardSize() {
+      return 3 + (this.visibleCount || 1);
+    }
+    setConfig(config) {
+      if (config.entities && !Array.isArray(config.entities))
+        throw new TypeError("entities");
+      this._config = { ...defaults, ...config };
+      this.registry = null;
+      this.filters = {};
+      this.panel = null;
+      if (this._hass) this.hass = this._hass;
+    }
+    set hass(hass) {
+      const old = this._hass;
+      this._hass = hass;
+      this.localize(hass);
+      if (this.registry !== hass.entities || !this.ids) {
+        this.registry = hass.entities;
+        this.ids = registryIds(hass, TASK_KEY);
+        this.counters = registryIds(hass, COUNTER_KEY);
+        this.related = Object.values(hass.entities || {})
+          .filter(
+            (e) => e.platform === PLATFORM && e.entity_id.startsWith("sensor."),
+          )
+          .map((e) => e.entity_id);
+      } else if (
+        old?.devices === hass.devices &&
+        old.user === hass.user &&
+        this.related.length &&
+        [
+          ...this.related,
+          ...(this._config.entities || []),
+          this._config.counter_entity,
+        ].every((id) => old.states[id] === hass.states[id])
+      )
+        return;
+      if (!this.panel) this._render();
+    }
+    _deviceId(tasks) {
+      if (this._config.device) return this._config.device;
+      const ids = tasks.map(
+        (t) => this._hass.entities?.[t.entity_id]?.device_id,
+      );
+      return ids.length && ids.every((id) => id === ids[0]) ? ids[0] : null;
+    }
+    deviceName(id) {
+      const d = this._hass.devices?.[id];
+      return d?.name_by_user || d?.name || "";
+    }
+    device(t) {
+      return this._hass.entities?.[t.entity_id]?.device_id;
+    }
+    tasks() {
+      const h = this._hass;
+      const ids = this._config.entities?.length
+        ? this._config.entities
+        : this.ids.length
+          ? this.ids
+          : this.related.length
+            ? this.related.filter((id) => h.states[id]?.attributes?.task_ref)
+            : sniffedTaskIds(h);
+      return ids
+        .map((id) => h.states[id])
+        .filter(
+          (t) =>
+            t &&
+            (!this._config.device || this.device(t) === this._config.device),
+        )
+        .sort(
+          (a, b) =>
+            (STATUS_ORDER[a.state] ?? 9) - (STATUS_ORDER[b.state] ?? 9) ||
+            (b.attributes.progress || 0) - (a.attributes.progress || 0),
+        );
+    }
+    rpc(op, data = {}) {
+      return this._hass.callWS({ type: "appliance_care/manage", op, data });
+    }
+    get admin() {
+      return this._hass.user?.is_admin === true;
+    }
+    async refreshCatalog() {
+      this.catalog = this.admin ? await this.rpc("list") : [];
+      return this.catalog.filter(
+        (a) => !this._config.device || this._config.device === a.device,
+      );
+    }
+    selected(tasks) {
+      const f = this.filters;
+      return tasks.filter(
+        (t) =>
+          (!f.priority || this.priority(t) === f.priority) &&
+          (!f.device || this.device(t) === f.device) &&
+          (!f.category || t.attributes.category === f.category) &&
+          (!f.state || t.state === f.state) &&
+          [
+            t.attributes.task,
+            this.deviceName(this.device(t)),
+            t.attributes.category,
+            t.attributes.instructions,
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes((f.search || "").toLowerCase()),
+      );
+    }
+    date(value) {
+      if (!value) return this.t("never");
+      return new Intl.DateTimeFormat(this.locale, {
+        dateStyle: "medium",
+        timeZone: this._hass.config.time_zone,
+      }).format(new Date(value));
+    }
+    money(value, currency = this._hass.config.currency) {
+      return /^[a-z]{3}$/i.test(currency || "")
+        ? new Intl.NumberFormat(this.locale, {
+            style: "currency",
+            currency,
+          }).format(value)
+        : String(value);
+    }
+    hint(t) {
+      const a = t.attributes;
+      if (isUnavailable(t)) return this.t("unavailable");
+      const key = ["cycles", "hours", "days"]
+        .filter((k) => a[k + "_limit"] > 0 && a[k + "_remaining"] != null)
+        .sort(
+          (a1, b) =>
+            a[a1 + "_remaining"] / a[a1 + "_limit"] -
+            a[b + "_remaining"] / a[b + "_limit"],
+        )[0];
+      if (!key) return "";
+      const n = a[key + "_remaining"];
+      return this.t(n < 0 ? "late" : "remaining", {
+        duration: this.unit(n, key.slice(0, -1)),
+      });
+    }
+    row(t) {
+      const a = t.attributes,
+        id = t.entity_id;
+      const p = Math.min(100, Math.max(0, Number(a.progress) || 0));
+      return `<article style="--tone:${this.tone(t)}">
+  <div class="line">${this._config.circular && this._config.show_progress ? this.dial(t) : icon(a.task_icon || "mdi:wrench-outline")}<div class="grow">
+  <small>${esc(unique([this.deviceName(this.device(t)), a.category]).join(" · "))}</small>
+  <h3>${button("info", esc(a.task || a.friendly_name || id), id, "plain")}</h3></div>
+  <span class="pill">${this.t(t.state === "overdue" && a.next_due && this.daysTo(a.next_due) === 0 && a.days_remaining <= 0 && a.days_limit ? "due_today" : t.state)} · ${p}%</span></div>
+  ${this._config.show_progress && !this._config.circular ? `<div class="meter"><i style="width:${p}%"></i></div>` : ""}
   <div class="line"><small>${esc(this.hint(t))}</small><small>${this.t("last")} · ${this.date(a.last_service)}</small></div>
-  ${a.instructions?`<p>${esc(a.instructions)}</p>`:""}
+  ${a.instructions ? `<p>${esc(a.instructions)}</p>` : ""}
   <div class="actions">${this.actions(t)}</div></article>`;
- }
- actions(t){
-   if(isUnavailable(t))return "";
-   const id=t.entity_id;
-   return button("done",this.t("done"),id)+(["due_soon","overdue"].includes(t.state)?button("later",this.t("later"),id):"")+(this.admin?button("options",this.t("tools"),id):"");
- }
- footer(tasks){
-  const d=this._deviceId(tasks);
-  const c=this._config.counter_entity||(d&&this.counters.find(id=>this._hass.entities[id]?.device_id===d));
-  const counter=this._hass.states[c];
-  if(!this._config.show_counter||isUnavailable(counter))return "";
-  return `<footer><small>${this.unit(+counter.state,"cycle")} ${counter.attributes.cycle_in_progress?this.t("running"):""}</small>${button("cycle",this.t("add_cycle"),c)}</footer>`;
- }
- navigation(){
-   const tabs=["tasks","calendar",...(this.admin?["journal","statistics"]:[])];
-   return `<nav>${tabs.map(k=>button("tab",this.t(k),k,this.tab===k?"active":"")).join("")}</nav>`;
- }
- controls(tasks){
-  const select=(key,label,values,display=v=>v)=>`<select aria-label="${this.t(label)}" data-filter="${key}">${option("",this.t(label))}${unique(values).map(v=>option(v,display(v),this.filters[key])).join("")}</select>`;
-  return `<div class="summary">${["overdue","due_soon","ok"].map(k=>`<button data-action="state" data-id="${k}" class="${this.filters.state===k?"active":""}" style="--tone:${this.tone({state:k,attributes:{progress:k==="due_soon"?90:0}})}"><strong>${tasks.filter(t=>t.state===k).length}</strong>${this.t(k)}</button>`).join("")}</div>
-  <div class="line">${["critical","high","medium","low"].map(k=>button("priority",this.t(k)+" · "+tasks.filter(t=>this.priority(t)===k).length,k,this.filters.priority===k?"active":"plain label")).join("")}</div>
-  <div class="grid"><input data-filter="search" type="search" aria-label="${this.t("search")}" placeholder="${this.t("search")}" value="${esc(this.filters.search)}">
-  ${this._config.device?"":select("device","appliance",tasks.map(t=>this.device(t)),d=>this.deviceName(d))}
-  ${select("category","category",tasks.map(t=>t.attributes.category))}</div>`;
- }
- calendar(tasks){
-  const month=new Date();month.setDate(1);month.setMonth(month.getMonth()+this.month);
-  const fmt=new Intl.DateTimeFormat(this.locale,{month:"long",year:"numeric"});
-  const events=tasks.filter(t=>t.attributes.next_due&&fmt.format(new Date(t.attributes.next_due))===fmt.format(month)).sort((a,b)=>Date.parse(a.attributes.next_due)-Date.parse(b.attributes.next_due));
-  return `<header>${button("month","‹","-1")}${fmt.format(month)}${button("month","›","1")}</header>`+events.map(t=>`<article>${t.attributes.estimated?this.t("estimated")+" · ":""}${this.date(t.attributes.next_due)}<b>${esc(t.attributes.task)}</b>${esc(this.deviceName(this.device(t)))}</article>`).join("");
- }
- async details(){
-  const list=await this.refreshCatalog();
-  const entry=list.find(a=>a.id===this.appliance)||list[0];
-  if(!entry)return;
-  this.appliance=entry.id;
-  this.result=await this.rpc(this.tab,{entry_id:entry.id,days:this.period,query:this.query||"",offset:this.offset});
-  this._render();
- }
- detailsView(){
-  const r=this.result;if(!r)return this.t("empty");
-  const selector=`<select data-view="appliance" aria-label="${this.t("appliance")}">${this.catalog.filter(a=>!this._config.device||a.device===this._config.device).map(a=>option(a.id,a.name,this.appliance)).join("")}</select>`;
-  if(this.tab==="journal")return selector+`<div class="line"><input class="grow" data-view="query" type="search" value="${esc(this.query)}" placeholder="${this.t("search")}">${button("refresh",this.t("search"))}</div>`+
-    r.rows.map(v=>`<article><header><b>${esc(v.task)}</b>${this.money(v.cost,v.currency)}</header><small>${this.date(v.date)} · ${this.unit(v.cycles,"cycle")} · ${this.unit(v.hours,"hour")}</small>${esc([v.part,v.note].filter(Boolean).join(" · "))}</article>`).join("")+
-    `<footer>${this.offset?button("page",this.t("back"),"-30"):""}${r.total}${this.offset+30<r.total?button("page",this.t("next"),"30"):""}</footer>`;
-  const groups={};
-  for(const row of r)for(const [k,v] of Object.entries(row.categories))groups[k]=(groups[k]||0)+v;
-  return selector+`<div class="line">${[7,30,365].map(d=>button("period",this.unit(d,"day"),d,this.period===d?"active":"")).join("")}</div>`+["cycles","hours","services","overdue","cost"].map(k=>{
-    const values=r.map(v=>v[k]),sum=values.reduce((a,b)=>a+b,0),max=Math.max(...values,1);
-    return `<article><header>${this.t(k)}<b>${k==="cost"?this.money(sum):sum.toLocaleString(this.locale,{maximumFractionDigits:2})}</b></header>
-    <div class="bars" style="gap:${r.length>30?0:2}px">${values.map((v,i)=>`<span title="${r[i].date} · ${v}" style="height:${v/max*100}%"></span>`).join("")}</div></article>`;
-   }).join("")+Object.entries(groups).map(([k,v])=>`<p>${esc(k||this.t("general"))} · ${this.money(v)}</p>`).join("");
- }
- menu(){return this.admin?["settings","download","csv","import"].map(k=>button(k,this.t(k))).join(""):""}
- content(tasks){
-  if(this.tab==="calendar")return this.calendar(tasks);
-  if(this.tab!=="tasks")return this.detailsView();
-  const rows=this.selected(tasks);this.visibleCount=rows.length;
-  return this.controls(tasks)+(rows.map(t=>this.row(t)).join("")||`<p class="muted">${this.t("empty")}</p>`)+this.footer(tasks)+`<div class="actions">${this.menu()}</div>`;
- }
- _render(){
-  if(!this._hass||!this._strings.tasks)return;
-  if(/^#[0-9a-f]{6}$/i.test(this._config.accent))this.style.setProperty("--accent",this._config.accent);
-  else this.style.removeProperty("--accent");
-  if(!this.shadowRoot){
-   const root=this.attachShadow({mode:"open"});
-   root.addEventListener("click",event=>{
-    const b=event.target.closest("[data-action]");
-    if(b)this.run(()=>this.act(b.dataset.action,b.dataset.id));
-   });
-   root.addEventListener("input",e=>this.onInput(e.target));
-   root.addEventListener("change",e=>this.onChange(e.target));
-   root.addEventListener("submit",e=>{e.preventDefault();this.run(()=>this.submit(e.target))});
-   root.addEventListener("keydown",e=>{if(e.key==="Escape"&&this.panel)this.close()});
+    }
+    actions(t) {
+      if (isUnavailable(t)) return "";
+      const id = t.entity_id;
+      return (
+        button("done", this.t("done"), id) +
+        (["due_soon", "overdue"].includes(t.state)
+          ? button("later", this.t("later"), id)
+          : "") +
+        (this.admin ? button("options", this.t("tools"), id) : "")
+      );
+    }
+    footer(tasks) {
+      const d = this._deviceId(tasks);
+      const c =
+        this._config.counter_entity ||
+        (d &&
+          this.counters.find((id) => this._hass.entities[id]?.device_id === d));
+      const counter = this._hass.states[c];
+      if (!this._config.show_counter || isUnavailable(counter)) return "";
+      return `<footer><small>${this.unit(+counter.state, "cycle")} ${counter.attributes.cycle_in_progress ? this.t("running") : ""}</small>${button("cycle", this.t("add_cycle"), c)}</footer>`;
+    }
+    navigation() {
+      const tabs = [
+        "tasks",
+        "calendar",
+        ...(this.admin ? ["journal", "statistics"] : []),
+      ];
+      return `<nav>${tabs.map((k) => button("tab", this.t(k), k, this.tab === k ? "active" : "")).join("")}</nav>`;
+    }
+    controls(tasks) {
+      const select = (key, label, values, display = (v) => v) =>
+        `<select aria-label="${this.t(label)}" data-filter="${key}">${option("", this.t(label))}${unique(
+          values,
+        )
+          .map((v) => option(v, display(v), this.filters[key]))
+          .join("")}</select>`;
+      return `<div class="summary">${["overdue", "due_soon", "ok"].map((k) => `<button data-action="state" aria-pressed="${this.filters.state === k}" data-id="${k}" class="${this.filters.state === k ? "active" : ""}" style="--tone:${this.tone({ state: k, attributes: { progress: k === "due_soon" ? 90 : 0 } })}"><strong>${tasks.filter((t) => t.state === k).length}</strong>${this.t(k)}</button>`).join("")}</div>
+  <div class="priorities">${["critical", "high", "medium", "low"].map((k) => button("priority", this.t(k) + " · " + tasks.filter((t) => this.priority(t) === k).length, k, this.filters.priority === k ? "active" : "")).join("")}</div>
+  <div class="filters"><input data-filter="search" type="search" aria-label="${this.t("search")}" placeholder="${this.t("search")}" value="${esc(this.filters.search)}">
+  ${
+    this._config.device
+      ? ""
+      : select(
+          "device",
+          "appliance",
+          tasks.map((t) => this.device(t)),
+          (d) => this.deviceName(d),
+        )
   }
-  const tasks=this.tasks(),root=this.shadowRoot;
-  root.innerHTML=`<style>${css}</style><ha-card><div class="stack"><header><h2>${esc(this._config.title??(this.deviceName(this._deviceId(tasks))||this.t("tasks")))}</h2>${this.headerAction?.()||""}</header><div role="status" class="message">${esc(this.message)}</div>${this.panel?this.panel():this.navigation()+this.content(tasks)}</div></ha-card>`;
-  if(!this.panel&&this.mode!=="manager"){
-   const visible=this.visible(tasks);
-   this.visibleCount=visible.length;
-   this.hidden=!visible.length&&!this.preview;
-   root.innerHTML=`<style>${css}</style><ha-card><div role="status" class="message">${esc(this.message)}</div><div class="${this.mode==="badge"?"line":"tiles"}">${visible.map(t=>this.mini(t)).join("")||this.t("empty")}</div></ha-card>`;
-  }else this.hidden=false;
-  this.bindFields?.();
- }
- onInput(el){
-  if(el.dataset.filter==="search"){
-   this.filters.search=el.value;const pos=el.selectionStart;this._render();
-   const input=this.shadowRoot.querySelector('[data-filter=search]');input.focus();input.setSelectionRange(pos,pos);
+  ${select(
+    "category",
+    "category",
+    tasks.map((t) => t.attributes.category),
+  )}</div>`;
+    }
+    calendar(tasks) {
+      const month = new Date(this.dateInput());
+      month.setUTCDate(1);
+      month.setUTCMonth(month.getUTCMonth() + this.month);
+      const fmt = new Intl.DateTimeFormat(this.locale, {
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+      const local = new Intl.DateTimeFormat(this.locale, {
+        month: "long",
+        year: "numeric",
+        timeZone: this._hass.config.time_zone,
+      });
+      const events = tasks
+        .filter(
+          (t) =>
+            t.attributes.next_due &&
+            local.format(new Date(t.attributes.next_due)) === fmt.format(month),
+        )
+        .sort(
+          (a, b) =>
+            Date.parse(a.attributes.next_due) -
+            Date.parse(b.attributes.next_due),
+        );
+      return (
+        `<header>${button("month", "‹" + `<span class="sr">${this.t("back")}</span>`, "-1")}${fmt.format(month)}${button("month", "›" + `<span class="sr">${this.t("next")}</span>`, "1")}</header>` +
+        events
+          .map(
+            (t) =>
+              `<article>${t.attributes.estimated ? this.t("estimated") + " · " : ""}${this.date(t.attributes.next_due)}<b>${esc(t.attributes.task)}</b>${esc(this.deviceName(this.device(t)))}</article>`,
+          )
+          .join("")
+      );
+    }
+    async details() {
+      const list = await this.refreshCatalog();
+      const entry = list.find((a) => a.id === this.appliance) || list[0];
+      if (!entry) return;
+      this.appliance = entry.id;
+      this.result = await this.rpc(this.tab, {
+        entry_id: entry.id,
+        days: this.period,
+        query: this.query || "",
+        offset: this.offset,
+      });
+      this._render();
+    }
+    detailsView() {
+      const r = this.result;
+      if (!r) return this.t("empty");
+      const selector = `<select data-view="appliance" aria-label="${this.t("appliance")}">${this.catalog
+        .filter((a) => !this._config.device || a.device === this._config.device)
+        .map((a) => option(a.id, a.name, this.appliance))
+        .join("")}</select>`;
+      if (this.tab === "journal")
+        return (
+          selector +
+          `<div class="line"><input class="grow" data-view="query" type="search" value="${esc(this.query)}" placeholder="${this.t("search")}">${button("refresh", this.t("search"))}</div>` +
+          r.rows
+            .map(
+              (v) =>
+                `<article><header><b>${esc(v.task)}</b>${this.money(v.cost, v.currency)}</header><small>${this.date(v.date)} · ${this.unit(v.cycles, "cycle")} · ${this.unit(v.hours, "hour")}</small>${esc([v.part, v.note].filter(Boolean).join(" · "))}</article>`,
+            )
+            .join("") +
+          `<footer>${this.offset ? button("page", this.t("back"), "-30") : ""}${r.total}${this.offset + 30 < r.total ? button("page", this.t("next"), "30") : ""}</footer>`
+        );
+      const groups = {};
+      for (const row of r)
+        for (const [k, v] of Object.entries(row.categories))
+          groups[k] = (groups[k] || 0) + v;
+      return (
+        selector +
+        `<div class="line">${[7, 30, 365].map((d) => button("period", this.unit(d, "day"), d, this.period === d ? "active" : "")).join("")}</div>` +
+        ["cycles", "hours", "services", "overdue", "cost"]
+          .map((k) => {
+            const values = r.map((v) => v[k]),
+              sum = values.reduce((a, b) => a + b, 0),
+              max = Math.max(...values, 1);
+            return `<article><header>${this.t(k)}<b>${k === "cost" ? this.money(sum) : sum.toLocaleString(this.locale, { maximumFractionDigits: 2 })}</b></header>
+    <div class="bars" style="gap:${r.length > 30 ? 0 : 2}px">${values.map((v, i) => `<span title="${r[i].date} · ${v}" style="height:${(v / max) * 100}%"></span>`).join("")}</div></article>`;
+          })
+          .join("") +
+        Object.entries(groups)
+          .map(
+            ([k, v]) =>
+              `<p>${esc(k || this.t("general"))} · ${this.money(v)}</p>`,
+          )
+          .join("")
+      );
+    }
+    menu() {
+      return this.admin
+        ? ["settings", "download", "csv", "import"]
+            .map((k) => button(k, this.t(k)))
+            .join("")
+        : "";
+    }
+    content(tasks) {
+      if (this.tab === "calendar") return this.calendar(tasks);
+      if (this.tab !== "tasks") return this.detailsView();
+      const rows = this.selected(tasks);
+      this.visibleCount = rows.length;
+      return (
+        this.controls(tasks) +
+        (rows.map((t) => this.row(t)).join("") ||
+          `<p class="muted">${this.t("empty")}</p>`) +
+        this.footer(tasks) +
+        `<div class="actions">${this.menu()}</div>`
+      );
+    }
+    _render() {
+      if (!this._hass || !this._strings.tasks) return;
+      if (/^#[0-9a-f]{6}$/i.test(this._config.accent))
+        this.style.setProperty("--accent", this._config.accent);
+      else this.style.removeProperty("--accent");
+      if (!this.shadowRoot) {
+        const root = this.attachShadow({ mode: "open" });
+        root.addEventListener("click", (event) => {
+          const b = event.target.closest("[data-action]");
+          if (b) this.run(() => this.act(b.dataset.action, b.dataset.id));
+        });
+        root.addEventListener("input", (e) => this.onInput(e.target));
+        root.addEventListener("change", (e) => this.onChange(e.target));
+        root.addEventListener("submit", (e) => {
+          e.preventDefault();
+          this.run(() => this.submit(e.target));
+        });
+        root.addEventListener("keydown", (e) => {
+          if (e.key === "Escape" && this.panel) this.close();
+        });
+      }
+      const tasks = this.tasks(),
+        root = this.shadowRoot;
+      if (this.panel || this.mode === "manager") {
+        this.hidden = false;
+        root.innerHTML = `<style>${css}</style><ha-card><div class="stack"><header><h2>${esc(this._config.title ?? (this.deviceName(this._deviceId(tasks)) || this.t("tasks")))}</h2>${this.panel ? "" : this.headerAction()}</header><div role="status" class="message">${esc(this.message)}</div>${this.panel ? this.panel() : this.navigation() + this.content(tasks)}</div></ha-card>`;
+      } else {
+        const visible = this.visible(tasks);
+        this.visibleCount = visible.length;
+        this.hidden = !visible.length && !this.preview;
+        root.innerHTML = `<style>${css}</style><ha-card><div role="status" class="message">${esc(this.message)}</div><div class="${this.mode === "badge" ? "line" : "tiles"}">${visible.map((t) => this.mini(t)).join("") || this.t("empty")}</div></ha-card>`;
+      }
+      this.bindFields();
+    }
+    onInput(el) {
+      const draft = el.closest("[data-task]");
+      if (draft) draft.dataset.modified = "1";
+      if (el.dataset.filter === "search") {
+        this.filters.search = el.value;
+        const pos = el.selectionStart;
+        this._render();
+        const input = this.shadowRoot.querySelector("[data-filter=search]");
+        input.focus();
+        input.setSelectionRange(pos, pos);
+      }
+      if (el.dataset.view === "query") {
+        this.query = el.value;
+        this.offset = 0;
+      }
+      this.taskPreview(el);
+    }
+    onChange(el) {
+      if (el.name === "settingsDevice")
+        return this.run(() => this.taskAction("settings", el.value));
+      if (el.dataset.filter && el.dataset.filter !== "search") {
+        this.filters[el.dataset.filter] = el.value;
+        this._render();
+      }
+      if (el.dataset.view === "appliance") {
+        this.appliance = el.value;
+        this.offset = 0;
+        this.run(() => this.details());
+      }
+      if (el.type === "file" && el.files[0])
+        this.run(async () => {
+          this.documentData = JSON.parse(await el.files[0].text());
+          this.previewRows = await this.rpc("preview", {
+            document: this.documentData,
+            group: this.t("general"),
+          });
+          this._render();
+        });
+      this.changedField(el);
+    }
+    async run(fn) {
+      if (this.busy) return;
+      this.busy = true;
+      this.message = "";
+      const status = this.shadowRoot.querySelector("[role=status]");
+      status.textContent = this.t("loading");
+      try {
+        await fn();
+        if (status.isConnected) status.textContent = this.message || "";
+      } catch (error) {
+        console.debug("Appliance Care", error?.message || error?.code);
+        const target = this.shadowRoot.querySelector("[role=status]");
+        target.classList.add("error");
+        target.textContent = this.t(
+          error.code === "invalid_data" ? "invalid" : "error",
+        );
+      } finally {
+        this.busy = false;
+      }
+    }
+    close(saved = false) {
+      this.panel = null;
+      this.message = saved ? this.t("saved") : "";
+      this._render();
+    }
+    async act(action, id) {
+      switch (action) {
+        case "info":
+          this.dispatchEvent(
+            new CustomEvent("hass-more-info", {
+              detail: { entityId: id },
+              bubbles: true,
+              composed: true,
+            }),
+          );
+          return;
+        case "priority":
+          this.filters.state = "";
+          this.filters.priority = this.filters.priority === id ? "" : id;
+          break;
+        case "state":
+          this.filters.priority = "";
+          this.filters.state = this.filters.state === id ? "" : id;
+          break;
+        case "tab":
+          this.tab = id;
+          this.offset = 0;
+          this.result = null;
+          if (["statistics", "journal"].includes(id)) return this.details();
+          break;
+        case "period":
+          this.period = +id;
+          return this.details();
+        case "refresh":
+          this.offset = 0;
+          return this.details();
+        case "page":
+          this.offset += Number(id);
+          return this.details();
+        case "month":
+          this.month += Number(id);
+          break;
+        case "cancel":
+          return this.close();
+        case "cycle":
+          await this._hass.callService(
+            PLATFORM,
+            "add_cycles",
+            { count: 1 },
+            { entity_id: id },
+          );
+          return this.close(true);
+        case "done":
+          return this.serviceDialog(id);
+        case "download":
+        case "csv": {
+          const data = await this.rpc("export");
+          if (action === "download")
+            download(
+              "appliance-care.json",
+              JSON.stringify(data, null, 2),
+              "application/json",
+            );
+          else {
+            const cols = [
+              "appliance",
+              "name",
+              "date",
+              "cycles",
+              "hours",
+              "part",
+              "note",
+              "cost",
+              "currency",
+            ];
+            const rows = [cols];
+            for (const a of data.appliances)
+              for (const task of a.tasks)
+                for (const record of task.state.history)
+                  rows.push([
+                    a.name,
+                    task.name,
+                    ...cols.slice(2).map((k) => record[k]),
+                  ]);
+            download(
+              "appliance-care.csv",
+              rows.map((r) => r.map(csvCell).join(",")).join("\r\n"),
+              "text/csv",
+            );
+          }
+          return;
+        }
+        case "import":
+          this.previewRows = null;
+          this.panel = () =>
+            `<input type="file" accept=".json">${(this.previewRows || []).map((a, i) => `<label><input type="checkbox" data-index="${i}" ${a.duplicate ? "disabled" : "checked"}>${esc(a.name)} (${a.count}) ${a.duplicate ? this.t("exists") : ""}</label>`).join("")}<footer>${button("cancel", this.t("cancel"))}${this.previewRows ? button("restore", this.t("restore")) : ""}</footer>`;
+          break;
+        case "restore": {
+          const selected = [
+            ...this.shadowRoot.querySelectorAll("[data-index]:checked"),
+          ].map((e) => this.previewRows[e.dataset.index].name);
+          if (!selected.length) throw Error();
+          await this.rpc("restore", {
+            selected,
+            document: this.documentData,
+            group: this.t("general"),
+          });
+          return this.close(true);
+        }
+        default:
+          return this.extra(action, id);
+      }
+      this._render();
+    }
   }
-  if(el.dataset.view==="query")this.query=el.value;
-  this.taskPreview?.(el);
- }
- onChange(el){
-  if(el.name==="settingsDevice")return this.run(()=>this.taskAction("settings",el.value));
-  if(el.dataset.filter&&el.dataset.filter!=="search"){this.filters[el.dataset.filter]=el.value;this._render()}
-  if(el.dataset.view==="appliance"){this.appliance=el.value;this.offset=0;this.run(()=>this.details())}
-  if(el.type==="file"&&el.files[0])this.run(async()=>{
-   this.documentData=JSON.parse(await el.files[0].text());
-   this.previewRows=await this.rpc("preview",{document:this.documentData,group:this.t("general")});
-   this._render();
-  });
-  this.changedField?.(el);
- }
- async run(fn){
-  if(this.busy)return;this.busy=true;this.message="";
-  const status=this.shadowRoot.querySelector('[role=status]');status.textContent=this.t("loading");
-  try{await fn();if(status.isConnected)status.textContent=this.message||""}
-  catch(error){const target=this.shadowRoot.querySelector('[role=status]');target.classList.add("error");target.textContent=this.t(error.code==="invalid_data"?"invalid":"error");}
-  finally{this.busy=false}
- }
- close(saved=false){this.panel=null;this.message=saved?this.t("saved"):"";this._render()}
- async act(action,id){
-  switch(action){
-   case "info":this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:id},bubbles:true,composed:true}));return;
-   case "priority":this.filters.state="";this.filters.priority=this.filters.priority===id?"":id;break;
-   case "state":this.filters.priority="";this.filters.state=this.filters.state===id?"":id;break;
-   case "tab":this.tab=id;this.offset=0;this.result=null;if(["statistics","journal"].includes(id))return this.details();break;
-   case "period":this.period=+id;return this.details();
-   case "refresh":this.offset=0;return this.details();
-   case "page":this.offset+=Number(id);return this.details();
-   case "month":this.month+=Number(id);break;
-   case "cancel":return this.close();
-   case "cycle":await this._hass.callService(PLATFORM,"add_cycles",{count:1},{entity_id:id});return this.close(true);
-   case "done":if(this.serviceDialog)return this.serviceDialog(id);await this._hass.callService(PLATFORM,"mark_serviced",{},{entity_id:id});return this.close(true);
-   case "download":case "csv":{
-    const data=await this.rpc("export");
-    if(action==="download")download("appliance-care.json",JSON.stringify(data,null,2),"application/json");
-    else {
-     const cols=["appliance","name","date","cycles","hours","part","note","cost","currency"];
-     const rows=[cols];
-     for(const a of data.appliances)for(const task of a.tasks)for(const record of task.state.history)rows.push([a.name,task.name,...cols.slice(2).map(k=>record[k])]);
-     download("appliance-care.csv",rows.map(r=>r.map(csvCell).join(",")).join("\r\n"),"text/csv");
-    }return;
-   }
-   case "import":
-    this.previewRows=null;
-    this.panel=()=>`<input type="file" accept=".json">${(this.previewRows||[]).map((a,i)=>`<label><input type="checkbox" data-index="${i}" ${a.duplicate?"disabled":"checked"}>${esc(a.name)} (${a.count}) ${a.duplicate?this.t("exists"):""}</label>`).join("")}<footer>${button("cancel",this.t("cancel"))}${this.previewRows?button("restore",this.t("restore")):""}</footer>`;break;
-   case "restore":{
-    const selected=[...this.shadowRoot.querySelectorAll("[data-index]:checked")].map(e=>this.previewRows[e.dataset.index].name);
-    if(!selected.length)throw Error();
-    await this.rpc("restore",{selected,document:this.documentData,group:this.t("general")});return this.close(true);
-   }
-   default:return this.extra?.(action,id);
+  class Editor extends Localized {
+    setConfig(config) {
+      this.config = config;
+      this._render();
+    }
+    set hass(hass) {
+      this._hass = hass;
+      this.localize(hass);
+      if (this.form) this.form.hass = hass;
+    }
+    _render() {
+      if (!this._hass || !this.config || !this._strings.tasks) return;
+      if (!this.form) {
+        this.form = document.createElement("ha-form");
+        this.form.addEventListener("value-changed", (e) =>
+          this.dispatchEvent(
+            new CustomEvent("config-changed", {
+              detail: { config: { ...this.config, ...e.detail.value } },
+              bubbles: true,
+              composed: true,
+            }),
+          ),
+        );
+        this.append(this.form);
+      }
+      this.form.computeLabel = (field) =>
+        this.t(field.name === "device" ? "appliance" : field.name);
+      this.form.hass = this._hass;
+      this.form.data = { ...defaults, ...this.config };
+      this.form.schema = [
+        { name: "title", selector: { text: {} } },
+        { name: "device", selector: { device: { integration: PLATFORM } } },
+        {
+          name: "mode",
+          selector: {
+            select: {
+              options: ["manager", "compact", "badge"].map((value) => ({
+                value,
+                label: this.t(value),
+              })),
+            },
+          },
+        },
+        {
+          name: "entities",
+          selector: {
+            entity: { domain: "sensor", integration: PLATFORM, multiple: true },
+          },
+        },
+        {
+          name: "before",
+          selector: { number: { min: 0, max: 3650, mode: "box" } },
+        },
+        {
+          name: "after",
+          selector: { number: { min: 0, max: 3650, mode: "box" } },
+        },
+        { name: "only_due", selector: { boolean: {} } },
+        { name: "count", selector: { number: { min: 1, max: 8, step: 1 } } },
+        { name: "accent", selector: { text: {} } },
+        ...[
+          "show_progress",
+          "show_counter",
+          "circular",
+          "show_name",
+          "show_age",
+          "show_summary",
+          "show_notes",
+          "show_urgency",
+          "tile_background",
+          "dial_background",
+        ].map((name) => ({ name, selector: { boolean: {} } })),
+      ];
+    }
   }
-  this._render();
- }
+  if (!customElements.get(CARD_TAG))
+    customElements.define(CARD_TAG, ApplianceCard);
+  if (!customElements.get(EDITOR_TAG))
+    customElements.define(EDITOR_TAG, Editor);
+  window.customCards = window.customCards || [];
+  if (!window.customCards.some((card) => card.type === CARD_TAG))
+    window.customCards.push({
+      type: CARD_TAG,
+      name: "Appliance Care",
+      preview: true,
+      documentationURL: "https://github.com/Rayman223/ha-maintenance-tracker",
+    });
 }
-class Editor extends Localized {
- setConfig(config){this.config=config;this._render()}
- set hass(hass){this._hass=hass;this.localize(hass);if(this.form)this.form.hass=hass}
- _render(){
-  if(!this._hass||!this.config||!this._strings.tasks)return;
-  if(!this.form){
-   this.form=document.createElement("ha-form");
-   this.form.addEventListener("value-changed",e=>this.dispatchEvent(new CustomEvent("config-changed",{detail:{config:{...this.config,...e.detail.value}},bubbles:true,composed:true})));
-   this.append(this.form);
-  }
-  this.form.computeLabel=field=>this.t(field.name==="device"?"appliance":field.name);
-  this.form.hass=this._hass;this.form.data={...defaults,...this.config};
-  this.form.schema=[{name:"title",selector:{text:{}}},{name:"device",selector:{device:{integration:PLATFORM}}},{name:"mode",selector:{select:{options:["manager","compact","badge"].map(value=>({value,label:this.t(value)}))}}},
-  {name:"entities",selector:{entity:{domain:"sensor",integration:PLATFORM,multiple:true}}},
-  {name:"before",selector:{number:{min:0,max:3650,mode:"box"}}},
-  {name:"after",selector:{number:{min:0,max:3650,mode:"box"}}},
-  {name:"only_due",selector:{boolean:{}}},
-  {name:"count",selector:{number:{min:1,max:8,step:1}}},
-  {name:"accent",selector:{text:{}}},
-  ...["show_progress","show_counter","circular","show_name","show_age","show_summary","show_notes","show_urgency","tile_background","dial_background"].map(name=>({name,selector:{boolean:{}}}))];
- }
-}
-if(!customElements.get(CARD_TAG))customElements.define(CARD_TAG,ApplianceCard);
-if(!customElements.get(EDITOR_TAG))customElements.define(EDITOR_TAG,Editor);
-window.customCards=window.customCards||[];
-if(!window.customCards.some(card=>card.type===CARD_TAG))window.customCards.push({type:CARD_TAG,name:"Appliance Care",preview:true,documentationURL:"https://github.com/Rayman223/ha-maintenance-tracker"});
-
-}
-if(typeof document==="undefined" || customElements.get("home-assistant"))registerCards();
+if (typeof document === "undefined" || customElements.get("home-assistant"))
+  registerCards();
 else {
- const started=Date.now();
- const wait=()=>{
-  if(customElements.get("home-assistant")||Date.now()-started>10000)registerCards();
-  else setTimeout(wait,30);
- };
- wait();
+  const started = Date.now();
+  const wait = () => {
+    if (customElements.get("home-assistant") || Date.now() - started > 10000)
+      registerCards();
+    else setTimeout(wait, 30);
+  };
+  wait();
 }

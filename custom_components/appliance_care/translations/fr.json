@@ -33,7 +33,8 @@
       }
     },
     "abort": {
-      "already_configured": "Un appareil portant ce nom existe déjà."
+      "already_configured": "Un appareil portant ce nom existe déjà.",
+      "no_name": "Saisissez le nom de l’appareil."
     }
   },
   "options": {

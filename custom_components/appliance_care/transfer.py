@@ -108,7 +108,7 @@ def parse_state(item):
             tasks.append(None)
             continue
         saved = TaskState.from_dict(raw)
-        saved.token = ""
+        saved.token = saved.alert = ""
         positive(saved.baseline_cycles)
         positive(saved.baseline_runtime)
         positive(saved.service_count)

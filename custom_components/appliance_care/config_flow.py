@@ -17,6 +17,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
+from .api import new_task, refs
 from .const import (
     CONF_ACTIVE_STATES,
     CONF_DETECTION_MODE,
@@ -206,6 +207,9 @@ class MaintenanceTrackerConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Name the appliance and pick how its cycles are counted."""
         if user_input is not None:
+            user_input[CONF_NAME] = user_input[CONF_NAME].strip()
+            if not user_input[CONF_NAME]:
+                return self.async_abort(reason="no_name")
             self._async_abort_entries_match({CONF_NAME: user_input[CONF_NAME]})
             self._appliance = user_input
             if user_input[CONF_DETECTION_MODE] == DETECTION_MODE_NONE:
@@ -318,8 +322,9 @@ class MaintenanceTaskSubentryFlow(ConfigSubentryFlow):
         if user_input is not None:
             errors = _validate_task(user_input)
             if not errors:
+                info = new_task(self._get_entry().title, user_input, refs(self.hass))
                 return self.async_create_entry(
-                    title=user_input[CONF_NAME], data=user_input
+                    title=info["title"], data=info["data"], unique_id=info["unique_id"]
                 )
 
         return self.async_show_form(

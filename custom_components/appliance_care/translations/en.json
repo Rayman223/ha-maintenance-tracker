@@ -33,7 +33,8 @@
       }
     },
     "abort": {
-      "already_configured": "An appliance with this name already exists."
+      "already_configured": "An appliance with this name already exists.",
+      "no_name": "Enter an appliance name."
     }
   },
   "options": {
