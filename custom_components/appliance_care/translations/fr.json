@@ -118,6 +118,7 @@
         }
       },
       "error": {
+        "whole_limits": "Utilisez des nombres entiers pour les jours et les cycles.",
         "no_limit": "Renseignez au moins une limite, sans quoi l'entretien ne pourra jamais devenir dû."
       },
       "abort": {

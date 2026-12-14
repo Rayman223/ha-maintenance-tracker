@@ -93,6 +93,9 @@ function dictionary(language) {
   }
   return languages.get(language);
 }
+// Home Assistant may replace the native registry while booting. Define the
+// classes only after its root has registered with the final registry.
+function registerCards() {
 class Localized extends HTMLElement {
   _strings = {};
   async localize(hass) {
@@ -111,7 +114,7 @@ class Localized extends HTMLElement {
     }
   }
   t(key, vars={}) {
-    return (this._strings[key] || key).replace(/{(\w+)}/g, (_,k)=>vars[k] ?? "");
+    return (Object.hasOwn(this._strings, key) ? this._strings[key] : key).replace(/{(\w+)}/g, (_,k)=>vars[k] ?? "");
   }
   unit(value, kind) {
     const n = Math.round(Math.abs(value)*10)/10;
@@ -374,6 +377,7 @@ class MaintenanceTrackerCard extends Localized {
 
     row.name.textContent = attrs.task || this._entityName(task.entity_id);
     row.status.textContent = this.t(task.state);
+    row.action.title = this.t("done");
     row.status.className = `mt-status ${tone}`;
     row.root.className = `mt-row ${tone}`;
     row.action.disabled = unavailable;
@@ -610,3 +614,15 @@ console.info(
   "color:#fff;background:#03a9f4;font-weight:700",
   "color:#03a9f4;background:#fff;font-weight:700",
 );
+}
+if (typeof document === "undefined" || customElements.get("home-assistant"))
+  registerCards();
+else {
+  const started = Date.now();
+  const wait = () => {
+    if (customElements.get("home-assistant") || Date.now() - started > 10000)
+      registerCards();
+    else setTimeout(wait, 30);
+  };
+  wait();
+}
