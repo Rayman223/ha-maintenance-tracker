@@ -356,3 +356,24 @@ async def test_daily_usage(manual_entry, setup_integration, freezer):
     assert c.usage_rates() == (1, 2)
     assert c.statistics(7)[0]["cost"] == 10
     assert len(c.statistics(365)) == 365
+
+
+async def test_action_and_replay(hass, manual_entry, setup_integration, freezer):
+    """Do not accept an obsolete Companion action."""
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    await c.async_add_cycles(30)
+    key = _only_task(manual_entry)
+    task = c.data.tasks[key]
+    action = {"action": f"appliance_care_{task.token}_done"}
+    await c.async_snooze(key)
+    hass.bus.async_fire("mobile_app_notification_action", action)
+    await hass.async_block_till_done()
+    assert task.service_count == 0
+    freezer.tick(timedelta(days=2))
+    await c.async_refresh()
+    action = {"action": f"appliance_care_{task.token}_done"}
+    for _ in range(2):
+        hass.bus.async_fire("mobile_app_notification_action", action)
+    await hass.async_block_till_done()
+    assert task.service_count == 1

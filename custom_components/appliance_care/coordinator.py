@@ -25,6 +25,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from . import reminders
 from .const import (
     CONF_ACTIVE_STATES,
     CONF_DETECTION_MODE,
@@ -94,6 +95,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             hass, STORAGE_VERSION, f"{DOMAIN}.{config_entry.entry_id}"
         )
         self._state = MaintenanceData()
+        self.reminders = dict(reminders.DEFAULTS)
         self._cancel_tick: CALLBACK_TYPE | None = None
         self._cancel_idle: CALLBACK_TYPE | None = None
 
@@ -139,6 +141,15 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
     async def async_setup(self) -> None:
         """Load persisted state, reconcile tasks and start cycle detection."""
         stored = await self._store.async_load() or {}
+        self.reminders.update(stored.get("reminders", {}))
+        self.messages = await self.hass.async_add_executor_job(
+            reminders.messages, self.hass.config.language
+        )
+        self.config_entry.async_on_unload(
+            self.hass.bus.async_listen(
+                "mobile_app_notification_action", self._mobile_action
+            )
+        )
         self._state = MaintenanceData(
             appliance=ApplianceState.from_dict(stored.get("appliance", {})),
             tasks={
@@ -207,6 +218,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     def _as_stored(self) -> dict[str, Any]:
         return {
+            "reminders": self.reminders,
             "appliance": self._state.appliance.as_dict(),
             "tasks": {
                 subentry_id: task.as_dict()
@@ -237,7 +249,12 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             for subentry_id, task in self._state.tasks.items()
             if subentry_id in self.config_entry.subentries
         }
-        if self._async_handle_due_tasks():
+        changed = self._async_handle_due_tasks()
+        for key, progress in self._state.progress.items():
+            changed |= await reminders.deliver(
+                self, key, progress, self._state.tasks[key]
+            )
+        if changed:
             # Remember that the alert was raised, so a restart does not repeat it.
             await self._async_save()
         return self._state
@@ -275,18 +292,34 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             },
         )
 
-        if not self.task_limits(subentry_id).notify:
-            return
+    def clear_alert(self, key):
+        """Invalidate old buttons when completing or postponing an alert."""
+        task = self._state.tasks[key]
+        task.token = task.alert = ""
+        task.snooze_until = None
+        self._async_dismiss_notification(key)
 
-        persistent_notification.async_create(
-            self.hass,
-            title=f"{self.config_entry.title} — {title}",
-            message=(
-                f"Maintenance is due: **{title}** on **{self.config_entry.title}**.\n\n"
-                "Mark it as serviced once done to reset the counters."
-            ),
-            notification_id=f"{DOMAIN}_{subentry_id}",
+    async def async_snooze(self, key):
+        """Postpone only the reminder until tomorrow morning."""
+        self.clear_alert(key)
+        tomorrow = dt_util.now().date() + timedelta(days=1)
+        self._state.tasks[key].snooze_until = dt_util.as_utc(
+            dt_util.start_of_local_day(tomorrow).replace(hour=9)
         )
+        await self._async_commit()
+
+    async def _mobile_action(self, event):
+        action = event.data.get("action")
+        for key, task in self._state.tasks.items():
+            if not task.token or key not in self.config_entry.subentries:
+                continue
+            prefix = f"{DOMAIN}_{task.token}_"
+            if action == prefix + "done":
+                await self.async_mark_serviced(key)
+                return
+            if action == prefix + "later":
+                await self.async_snooze(key)
+                return
 
     def _async_dismiss_notification(self, subentry_id: str) -> None:
         """Clear the notification raised for a task, if any."""
@@ -417,7 +450,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         task.last_note = note
         task.notified = False
 
-        self._async_dismiss_notification(subentry_id)
+        self.clear_alert(subentry_id)
         self.hass.bus.async_fire(
             EVENT_MAINTENANCE_COMPLETED,
             {
