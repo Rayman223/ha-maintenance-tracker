@@ -99,7 +99,7 @@ const css=`
  :host{display:block;--accent:var(--primary-color,#00796b);--ink:var(--primary-text-color,#20292b);--line:var(--divider-color,#dce1e0);--sub:var(--secondary-text-color,#627173);--paper:var(--card-background-color,#fff);--soft:color-mix(in srgb,var(--accent) 7%,var(--paper))}
  *{box-sizing:border-box}
  ha-card{display:block;padding:18px;color:var(--ink);font:inherit;container-type:inline-size}
- .stack,form,fieldset{display:grid;gap:12px;min-width:0}
+ [hidden]{display:none!important}.stack,form,fieldset{display:grid;gap:12px;min-width:0}
  .line,nav,header,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
  header,footer{justify-content:space-between}
  h2,h3,p{margin:0;overflow-wrap:anywhere}h2{font-size:1.28rem;font-weight:600;letter-spacing:-.03em}h3{font-size:1rem}
@@ -138,6 +138,115 @@ const css=`
 `;
 
 class ApplianceCard extends Localized {
+ headerAction(){return this.admin?button("add",icon("mdi:plus")+" "+this.t("add"),"","primary"):""}
+ dateInput(){
+   return new Intl.DateTimeFormat("sv-SE",{timeZone:this._hass.config.time_zone,year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ }
+ field(key,value="",type="text",attrs="",label=key){
+  return `<label>${this.t(label)}<input name="${key}" type="${type}" value="${esc(value)}" ${attrs}></label>`;
+ }
+ checkbox(key,checked,label=key){return `<label><input type="checkbox" name="${key}" ${checked?"checked":""}> ${this.t(label)}</label>`}
+ submitButtons(){return `<footer>${button("cancel",this.t("cancel"))}<button class="primary" type="submit">${this.t("save")}</button></footer>`}
+ taskFields(data={},edit=false){
+  return `<fieldset data-task><legend>${this.t("tasks")}</legend>
+  <div class="line"><ha-icon data-symbol icon="${esc(data.icon||"mdi:wrench")}"></ha-icon><strong data-preview>${esc(data.name)}</strong></div>
+  ${this.field("name",data.name,"text","required maxlength=150")}
+  <div class="grid">${this.field("category",data.category)}<label>${this.t("icon")}
+  <input name="icon" value="${esc(data.icon||"mdi:wrench")}" pattern="mdi:[a-z0-9]+(-[a-z0-9]+)*" required>
+  <ha-icon-picker></ha-icon-picker></label></div>
+  <small>${this.t("limits")}</small><div class="grid">
+  ${["cycles","hours","days"].map(k=>this.field("limit_"+k,data["limit_"+k]||"","number",`min="${k==="hours"?0.01:1}" step="${k==="hours"?0.01:1}" max="1000000"`)).join("")}
+  </div><small data-runtime hidden>${this.t("limit_warning")}</small>
+  ${edit?"":this.field("initial_date",data.initial_date||this.dateInput(),"date",`max="${this.dateInput()}"`,"last")}
+  <label>${this.t("instructions")}<textarea name="instructions">${esc(data.instructions)}</textarea></label>
+  <details><summary>${this.t("advanced")}</summary><div class="stack">
+  ${this.checkbox("notify",data.notify!==false)}
+  <label>${this.t("warn_mode")}<select name="warn_mode">${option("ratio",this.t("by_ratio"))}${option("days",this.t("by_days"),data.warn_days==null?"":"days")}</select></label>
+  ${this.field("warn_ratio",data.warn_ratio??90,"number","min=50 max=100 required")}
+  ${this.field("warn_days",data.warn_days??2,"number","min=0 max=1000000")}
+  </div></details></fieldset>`;
+ }
+ bindFields(){
+  for(const picker of this.shadowRoot.querySelectorAll("ha-icon-picker")){
+   const input=picker.previousElementSibling;
+   picker.hass=this._hass;picker.value=input.value;
+   if(customElements.get("ha-icon-picker"))input.hidden=true;
+   picker.addEventListener("value-changed",e=>{input.value=e.detail.value||"mdi:wrench";this.taskPreview(input)});
+  }
+  for(const set of this.shadowRoot.querySelectorAll("[data-task]"))this.taskPreview(set.querySelector("input"));
+  const select=this.shadowRoot.querySelector("[name=entry]");
+  if(select)this.changedField(select);
+ }
+ taskPreview(el){
+  const set=el.closest("[data-task]");if(!set)return;
+  const get=k=>set.querySelector(`[name="${k}"]`);
+  set.querySelector("[data-symbol]").setAttribute("icon",get("icon").value);
+  const summary=["cycle","hour","day"].flatMap(k=>get("limit_"+k+"s").value?[this.unit(+get("limit_"+k+"s").value,k)]:[]);
+  set.querySelector("[data-preview]").textContent=[get("name").value,...summary].filter(Boolean).join(" · ");
+  set.querySelector("[data-runtime]").hidden=!get("limit_hours").value;
+  get("warn_days").parentNode.hidden=get("warn_mode").value!=="days";
+ }
+ changedField(el){
+  const form=el.closest("form");if(!form?.elements.entry)return;
+  const fresh=form.elements.entry.value==="new";
+  form.querySelector("[data-appliance]").hidden=!fresh;
+  form.querySelector("[data-appliance]").disabled=!fresh;
+  const mode=form.elements.detection.value;
+  for(const key of ["source","power","states"]){
+    const field=form.elements[key];
+    field.disabled=mode==="none"||(key==="power"&&mode!=="threshold")||(key==="states"&&mode!=="state");
+    field.parentElement.hidden=field.disabled;
+  }
+  this.suggest?.(el,form);
+ }
+ readTask(set){
+  const get=k=>set.querySelector(`[name="${k}"]`);
+  const data={};
+  for(const k of ["name","instructions","category","icon"])data[k]=get(k).value.trim();
+  for(const k of ["limit_cycles","limit_hours","limit_days","warn_ratio"])data[k]=Number(get(k).value);
+  data.notify=get("notify").checked;
+  data.warn_days=get("warn_mode").value==="days"?Number(get("warn_days").value):null;
+  if(get("initial_date")?.value)data.initial_date=get("initial_date").value;
+  if(!data.name||!(data.limit_cycles||data.limit_hours||data.limit_days))throw Object.assign(Error(),{code:"invalid_data"});
+  return data;
+ }
+ async extra(action,id){
+  if(action!=="add")return this.taskAction?.(action,id);
+  const list=await this.refreshCatalog();
+  this.panel=()=>`<form data-kind="create">
+   <h3>${this.t("add")}</h3>
+   <label>${this.t("new_hint")}<select name="entry">${list.map(a=>option(a.id,a.name)).join("")}
+   ${option("new",this.t("new_device"))}${option("general",this.t("general"))}</select></label>
+   <fieldset data-appliance>
+   ${this.devicePicker?.()||""}
+   ${this.field("appliance","","text","required maxlength=150","empty_name")}
+   <label>${this.t("detection")}<select name="detection">${["none","threshold","state"].map(m=>option(m,this.t(m==="none"?"manual":m))).join("")}</select></label>
+   ${this.field("source","","text","list=entities required")}
+   <datalist id="entities">${Object.keys(this._hass.states).filter(k=>/^(sensor|binary_sensor|switch)\./.test(k)).map(k=>option(k,k)).join("")}</datalist>
+   ${this.field("power",10,"number","min=0 step=any required")}
+   ${this.field("states","on","text","required")}
+   </fieldset>
+   ${this.templates?.()||""}
+   <div data-fields class="stack">${this.taskFields()}</div>
+   ${this.submitButtons()}</form>`;
+  this._render();
+ }
+ async submit(form){
+  if(form.dataset.kind!=="create")return this.taskSubmit?.(form);
+  const tasks=[...form.querySelectorAll("[data-task]")].map(s=>this.readTask(s));
+  const fields=form.elements;
+  let entry=fields.entry.value;
+  if(entry==="general")entry=this.catalog.find(a=>a.name===this.t("general"))?.id||"general";
+  if(entry==="new"||entry==="general"){
+   const config={name:entry==="general"?this.t("general"):fields.appliance.value.trim(),detection_mode:entry==="general"?"none":fields.detection.value};
+   if(config.detection_mode!=="none")config.source_entity=fields.source.value.trim();
+   if(config.detection_mode==="threshold")config.power_threshold=+fields.power.value;
+   if(config.detection_mode==="state")config.active_states=fields.states.value.split(",").map(s=>s.trim()).filter(Boolean);
+   await this.rpc("create",{config,tasks});
+  }else if(tasks.length===1)await this._hass.callService(PLATFORM,"create_task",{entry_id:entry,...tasks[0]});
+  else await this.rpc("batch",{entry_id:entry,tasks});
+  this.filters={};this.tab="tasks";this.close(true);
+ }
  static getConfigElement(){return document.createElement(EDITOR_TAG)}
  static getStubConfig(){return {type:"custom:"+CARD_TAG}}
  _config={};filters={};tab="tasks";offset=0;period=30;month=0;catalog=[];revision=0;
@@ -257,14 +366,6 @@ this._hass=hass;
   ${this._config.device?"":select("device","appliance",tasks.map(t=>this.device(t)),d=>this.deviceName(d))}
   ${select("category","category",tasks.map(t=>t.attributes.category))}</div>`;
  }
-    dateInput() {
-      return new Intl.DateTimeFormat("sv-SE", {
-        timeZone: this._hass.config.time_zone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).format(new Date());
-    }
     calendar(tasks) {
       const month = new Date(this.dateInput());
       month.setUTCDate(1);
