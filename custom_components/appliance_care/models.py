@@ -105,6 +105,10 @@ class TaskState:
     last_note: str | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
     usage_due: datetime | None = None
+    sent_targets: set[str] = field(default_factory=set)
+    alert: str = ""
+    snooze_until: datetime | None = None
+    token: str = ""
     notified: bool = False
     """Whether the current overdue period already produced a notification."""
 
@@ -119,6 +123,10 @@ class TaskState:
             last_note=data.get("last_note"),
             history=list(data.get("history", [])),
             usage_due=_parse_dt(data.get("usage_due")),
+            sent_targets=set(data.get("sent_targets", [])),
+            alert=data.get("alert", "overdue" if data.get("notified") else ""),
+            snooze_until=_parse_dt(data.get("snooze_until")),
+            token=data.get("token", ""),
             notified=bool(data.get("notified", False)),
         )
 
@@ -132,6 +140,10 @@ class TaskState:
             "last_note": self.last_note,
             "history": list(self.history),
             "usage_due": _dump_dt(self.usage_due),
+            "sent_targets": sorted(self.sent_targets),
+            "alert": self.alert,
+            "snooze_until": _dump_dt(self.snooze_until),
+            "token": self.token,
             "notified": self.notified,
         }
 
@@ -144,6 +156,7 @@ class TaskLimits:
     hours: float | None = None
     days: int | None = None
     warn_ratio: float = DEFAULT_WARN_RATIO / 100
+    warn_days: int | None = None
     notify: bool = DEFAULT_NOTIFY
 
     @classmethod
@@ -161,6 +174,7 @@ class TaskLimits:
             hours=float(hours) if hours else None,
             days=int(days) if days else None,
             warn_ratio=float(data.get(CONF_WARN_RATIO, DEFAULT_WARN_RATIO)) / 100,
+            warn_days=data.get("warn_days"),
             notify=bool(data.get(CONF_NOTIFY, DEFAULT_NOTIFY)),
         )
 
@@ -256,7 +270,20 @@ def compute_progress(
 
     if ratio >= 1:
         status = STATUS_OVERDUE
-    elif ratios and ratio >= limits.warn_ratio:
+    elif (
+        limits.warn_days is not None
+        and limits.days
+        and days_since is not None
+        and limits.days - days_since <= limits.warn_days
+    ) or (
+        ratios
+        and ratio >= limits.warn_ratio
+        and (
+            limits.warn_days is None
+            or any(x >= limits.warn_ratio for x in ratios[:-1] if limits.days)
+            or not limits.days
+        )
+    ):
         status = STATUS_DUE_SOON
     else:
         status = STATUS_OK

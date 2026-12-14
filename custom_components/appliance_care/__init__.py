@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from homeassistant.components import persistent_notification
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
@@ -59,6 +60,8 @@ async def async_remove_entry(
     The entry is already unloaded at this point, so the store is addressed
     directly rather than through the (gone) coordinator.
     """
+    for key in entry.subentries:
+        persistent_notification.async_dismiss(hass, f"{DOMAIN}_{key}")
     await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}").async_remove()
 
 
