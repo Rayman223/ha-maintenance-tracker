@@ -37,21 +37,30 @@ def past_date(value):
 
 TEXT = vol.All(str, str.strip, vol.Length(min=1, max=150))
 NUMBER = vol.All(vol.Coerce(float), vol.Range(min=0, max=1000000))
-LIMIT = vol.All(vol.Coerce(int), vol.Range(min=0, max=1000000))
+
+
+def whole_limit(value):
+    """Do not truncate fractional day or cycle limits on import or update."""
+    amount = NUMBER(value)
+    if not amount.is_integer():
+        raise vol.Invalid("expected a whole number")
+    return int(amount)
+
+
 FIELDS = {
     vol.Optional("name"): TEXT,
     vol.Optional("category"): str,
     vol.Optional("instructions"): str,
     vol.Optional("icon"): cv.icon,
-    vol.Optional("limit_cycles"): LIMIT,
+    vol.Optional("limit_cycles"): whole_limit,
     vol.Optional("limit_hours"): NUMBER,
-    vol.Optional("limit_days"): LIMIT,
+    vol.Optional("limit_days"): whole_limit,
     vol.Optional("warn_ratio"): vol.All(vol.Coerce(int), vol.Range(min=50, max=100)),
-    vol.Optional("warn_days"): vol.Any(None, LIMIT),
+    vol.Optional("warn_days"): vol.Any(None, whole_limit),
     vol.Optional("notify"): bool,
-    vol.Optional("initial_date"): past_date,
 }
-TASK = vol.Schema(FIELDS)
+CREATE_FIELDS = {**FIELDS, vol.Optional("initial_date"): past_date}
+TASK = vol.Schema(CREATE_FIELDS)
 APPLIANCE = vol.Schema(
     {
         vol.Required("name"): TEXT,
@@ -182,7 +191,10 @@ async def create_appliance(hass, config, tasks):
         context={"source": SOURCE_IMPORT},
         data={"config": appliance, "subentries": subentries},
     )
-    if result["type"] != "create_entry":
+    if (
+        result["type"] != "create_entry"
+        or result["result"].state != ConfigEntryState.LOADED
+    ):
         raise invalid()
     return result["result"]
 
@@ -275,7 +287,7 @@ def register(hass):
             await manage(hass, call.service, call.data)
 
     for name, schema in {
-        "create_task": {vol.Required("entry_id"): str, **FIELDS},
+        "create_task": {vol.Required("entry_id"): str, **CREATE_FIELDS},
         "update_task": {vol.Required("task"): str, **FIELDS},
         "duplicate_task": {vol.Required("task"): str, vol.Required("name"): TEXT},
         "delete_task": {vol.Required("task"): str},
