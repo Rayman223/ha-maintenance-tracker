@@ -35,33 +35,39 @@ async def deliver(coordinator, key, progress, task):
     options = coordinator.reminders
     now = dt_util.now()
     stage = progress.status
-    if (
-        stage == STATUS_OK
-        or (stage == STATUS_DUE_SOON and not options["prealert"])
-        or not options["enabled"]
-        or not progress.limits.notify
-    ):
+    if stage == STATUS_OK or not options["enabled"] or not progress.limits.notify:
         if task.alert or task.snooze_until:
             coordinator.clear_alert(key)
             return True
         return False
+
+    changed = False
+    if task.alert and task.alert != stage:
+        coordinator.clear_alert(key)
+        changed = True
     if task.snooze_until:
         if now < task.snooze_until:
-            return False
-    elif task.alert == stage or (
-        options["hour"] is not None and now.hour < options["hour"]
-    ):
-        return False
-    task.snooze_until = None
-    task.alert = stage
-    task.token = token_hex(16)
+            return changed
+    elif stage == STATUS_DUE_SOON and not options["prealert"] and not task.alert:
+        # Keep a manually requested reminder actionable after the next refresh.
+        return changed
+    elif not task.alert and options["hour"] is not None and now.hour < options["hour"]:
+        return changed
+
+    if not task.token:
+        task.snooze_until = None
+        task.alert = stage
+        task.token = token_hex(16)
+        changed = True
+    token = task.token
     text = coordinator.messages
     title = coordinator.task_title(key)
     message = text["due_message" if stage == STATUS_OVERDUE else "soon_message"].format(
         task=title, appliance=coordinator.config_entry.title
     )
     tag = f"{DOMAIN}_{key}"
-    if options["persistent"]:
+    if options["persistent"] and key not in coordinator.persistent_alerts:
+        coordinator.persistent_alerts.add(key)
         persistent_notification.async_create(
             coordinator.hass, message, title=title, notification_id=tag
         )
@@ -70,6 +76,13 @@ async def deliver(coordinator, key, progress, task):
         for action in ("done", "later")
     ]
     for service in options["targets"]:
+        if token != task.token:
+            break
+        if service in task.sent_targets or not coordinator.hass.services.has_service(
+            "notify", service
+        ):
+            continue
+        task.sent_targets.add(service)
         try:
             await coordinator.hass.services.async_call(
                 "notify",
@@ -81,6 +94,10 @@ async def deliver(coordinator, key, progress, task):
                 },
                 blocking=True,
             )
-        except HomeAssistantError:
+        except (HomeAssistantError, OSError):
+            if task.token == token:
+                task.sent_targets.discard(service)
             logging.getLogger(__name__).exception("Could not notify %s", service)
-    return True
+        else:
+            changed = True
+    return changed
