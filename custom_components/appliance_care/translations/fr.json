@@ -34,7 +34,7 @@
     },
     "abort": {
       "already_configured": "Un appareil portant ce nom existe déjà.",
-      "no_name": "Saisissez le nom de l’appareil."
+      "no_name": "Saisissez un nom de 1 à 150 caractères."
     }
   },
   "options": {
@@ -119,8 +119,9 @@
         }
       },
       "error": {
+        "whole_limits": "Utilisez des nombres entiers pour les jours et les cycles.",
         "no_limit": "Renseignez au moins une limite, sans quoi l'entretien ne pourra jamais devenir dû.",
-        "no_name": "Indiquez un nom."
+        "no_name": "Saisissez un nom de 1 à 150 caractères."
       },
       "abort": {
         "reconfigure_successful": "Entretien mis à jour."

@@ -151,3 +151,61 @@ test("an unreachable translation server falls back to English", async () => {
   await c.localize({ language: "it-IT" });
   assert.equal(c.t("tasks"), "Tasks");
 });
+
+test("only task sensors can be actionable and statuses are plain text", () => {
+  const card = new Card();
+  const id = "sensor.counter";
+  card.setConfig({ entities: [id] });
+  const state = { entity_id: id, state: "<b>other</b>", attributes: {} };
+  card._hass = {
+    entities: {
+      [id]: { platform: "appliance_care", translation_key: "cycles" },
+    },
+    states: { [id]: state },
+    config: { time_zone: "Europe/Brussels" },
+  };
+  assert.equal(card.tasks().length, 0);
+  assert.doesNotMatch(card.row(state), /<b>other/);
+  card._hass.entities[id].translation_key = "task_status";
+  state.state = "unavailable";
+  assert.equal(card.tasks().length, 1);
+});
+
+test("a failed file selection invalidates the previously approved import", async () => {
+  const card = new Card();
+  card._render = () => {};
+  card.rpc = async () => [{ name: "First" }];
+  await card.previewImport({ text: async () => "{}" });
+  assert.equal(card.previewRows.length, 1);
+  await assert.rejects(card.previewImport({ text: async () => "invalid" }));
+  assert.equal(card.previewRows, null);
+  assert.equal(card.documentData, null);
+});
+
+test("losing admin rights clears the open journal and backup", () => {
+  const c = new Card();
+  c.setConfig({});
+  c._render = () => {};
+  c.localize = () => {};
+  c._hass = { user: { id: "user", is_admin: true } };
+  c.tab = "journal";
+  c.result = { rows: [{}] };
+  c.documentData = { appliances: [] };
+  c.panel = () => "private";
+  c.hass = { user: { id: "user", is_admin: false }, entities: {}, states: {} };
+  assert.equal(c.result, null);
+  assert.equal(c.panel, null);
+  assert.equal(c.documentData, null);
+  assert.equal(c.tab, "tasks");
+});
+
+test("an old admin response cannot repopulate a different session", async () => {
+  const c = new Card();
+  c._hass = {
+    user: { id: "first", is_admin: true },
+    callWS: async () => ({ appliances: [] }),
+  };
+  const pending = c.rpc("export");
+  c._hass = { user: { id: "next", is_admin: true } };
+  await assert.rejects(pending);
+});

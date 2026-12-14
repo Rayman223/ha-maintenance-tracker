@@ -95,10 +95,9 @@ function registerCards() {
       this._render();
     }
     t(key, vars = {}) {
-      return (this._strings[key] || key).replace(
-        /{(\w+)}/g,
-        (_, k) => vars[k] ?? "",
-      );
+      return (
+        Object.hasOwn(this._strings, key) ? this._strings[key] : key
+      ).replace(/{(\w+)}/g, (_, k) => vars[k] ?? "");
     }
     unit(value, kind) {
       const n = Math.round(Math.abs(value) * 10) / 10;
@@ -512,7 +511,7 @@ function registerCards() {
   <input name="icon" value="${esc(data.icon || "mdi:wrench")}" pattern="mdi:[a-z0-9]+(-[a-z0-9]+)*" required>
   <ha-icon-picker></ha-icon-picker></label></div>
   <small>${this.t("limits")}</small><div class="grid">
-  ${["cycles", "hours", "days"].map((k) => this.field("limit_" + k, data["limit_" + k] || "", "number", `min="${k === "hours" ? 0.5 : 1}" step="${k === "hours" ? 0.5 : 1}" max="1000000"`)).join("")}
+  ${["cycles", "hours", "days"].map((k) => this.field("limit_" + k, data["limit_" + k] || "", "number", `min="${k === "hours" ? 0.01 : 1}" step="${k === "hours" ? 0.01 : 1}" max="1000000"`)).join("")}
   </div><small data-runtime hidden>${this.t("limit_warning")}</small>
   ${edit ? "" : this.field("initial_date", data.initial_date || this.dateInput(), "date", `max="${this.dateInput()}"`, "last")}
   <label>${this.t("instructions")}<textarea name="instructions">${esc(data.instructions)}</textarea></label>
@@ -520,7 +519,7 @@ function registerCards() {
   ${this.checkbox("notify", data.notify !== false)}
   <label>${this.t("warn_mode")}<select name="warn_mode">${option("ratio", this.t("by_ratio"))}${option("days", this.t("by_days"), data.warn_days == null ? "" : "days")}</select></label>
   ${this.field("warn_ratio", data.warn_ratio ?? 90, "number", "min=50 max=100 required")}
-  ${this.field("warn_days", data.warn_days ?? 2, "number", "min=0 max=3650")}
+  ${this.field("warn_days", data.warn_days ?? 2, "number", "min=0 max=1000000")}
   </div></details></fieldset>`;
     }
     bindFields() {
@@ -691,10 +690,29 @@ function registerCards() {
       this.registry = null;
       this.filters = {};
       this.panel = null;
+      this.tab = "tasks";
+      this.result = null;
+      this.appliance = null;
       if (this._hass) this.hass = this._hass;
     }
     set hass(hass) {
       const old = this._hass;
+      if (
+        old &&
+        (old.user?.id !== hass.user?.id ||
+          (old.user?.is_admin && !hass.user?.is_admin))
+      ) {
+        this.panel = null;
+        this.catalog = [];
+        this.result =
+          this.documentData =
+          this.previewRows =
+          this.settingsEntry =
+            null;
+        this.tab = "tasks";
+        this.message = this.query = "";
+      }
+
       this._hass = hass;
       this.localize(hass);
       if (this.registry !== hass.entities || !this.ids) {
@@ -733,6 +751,16 @@ function registerCards() {
     device(t) {
       return this._hass.entities?.[t.entity_id]?.device_id;
     }
+    isTask(state) {
+      const entry = this._hass.entities?.[state.entity_id];
+      if (entry?.platform && entry.platform !== PLATFORM) return false;
+      if (entry?.translation_key) return entry.translation_key === TASK_KEY;
+      return (
+        Boolean(state.attributes.task_ref) ||
+        (typeof state.attributes.task === "string" &&
+          typeof state.attributes.progress === "number")
+      );
+    }
     tasks() {
       const h = this._hass;
       const ids = this._config.entities?.length
@@ -747,6 +775,7 @@ function registerCards() {
         .filter(
           (t) =>
             t &&
+            this.isTask(t) &&
             (!this._config.device || this.device(t) === this._config.device),
         )
         .sort(
@@ -755,8 +784,16 @@ function registerCards() {
             (b.attributes.progress || 0) - (a.attributes.progress || 0),
         );
     }
-    rpc(op, data = {}) {
-      return this._hass.callWS({ type: "appliance_care/manage", op, data });
+    async rpc(op, data = {}) {
+      const userId = this._hass.user?.id;
+      if (!this.admin) throw Error();
+      const result = await this._hass.callWS({
+        type: "appliance_care/manage",
+        op,
+        data,
+      });
+      if (!this.admin || this._hass.user?.id !== userId) throw Error();
+      return result;
     }
     get admin() {
       return this._hass.user?.is_admin === true;
@@ -817,6 +854,9 @@ function registerCards() {
         duration: this.unit(n, key.slice(0, -1)),
       });
     }
+    statusKey(t) {
+      return Object.hasOwn(STATUS_ORDER, t.state) ? t.state : "unavailable";
+    }
     row(t) {
       const a = t.attributes,
         id = t.entity_id;
@@ -825,7 +865,7 @@ function registerCards() {
   <div class="line">${this._config.circular && this._config.show_progress ? this.dial(t) : icon(a.task_icon || "mdi:wrench-outline")}<div class="grow">
   <small>${esc(unique([this.deviceName(this.device(t)), a.category]).join(" · "))}</small>
   <h3>${button("info", esc(a.task || a.friendly_name || id), id, "plain")}</h3></div>
-  <span class="pill">${this.t(t.state === "overdue" && a.next_due && this.daysTo(a.next_due) === 0 && a.days_remaining <= 0 && a.days_limit ? "due_today" : t.state)} · ${p}%</span></div>
+  <span class="pill">${this.t(t.state === "overdue" && a.next_due && this.daysTo(a.next_due) === 0 && a.days_remaining <= 0 && a.days_limit ? "due_today" : this.statusKey(t))} · ${p}%</span></div>
   ${this._config.show_progress && !this._config.circular ? `<div class="meter"><i style="width:${p}%"></i></div>` : ""}
   <div class="line"><small>${esc(this.hint(t))}</small><small>${this.t("last")} · ${this.date(a.last_service)}</small></div>
   ${a.instructions ? `<p>${esc(a.instructions)}</p>` : ""}
@@ -953,7 +993,7 @@ function registerCards() {
             .join("") +
           `<footer>${this.offset ? button("page", this.t("back"), "-30") : ""}${r.total}${this.offset + 30 < r.total ? button("page", this.t("next"), "30") : ""}</footer>`
         );
-      const groups = {};
+      const groups = Object.create(null);
       for (const row of r)
         for (const [k, v] of Object.entries(row.categories))
           groups[k] = (groups[k] || 0) + v;
@@ -986,7 +1026,7 @@ function registerCards() {
     }
     content(tasks) {
       if (this.tab === "calendar") return this.calendar(tasks);
-      if (this.tab !== "tasks") return this.detailsView();
+      if (this.tab !== "tasks" && this.admin) return this.detailsView();
       const rows = this.selected(tasks);
       this.visibleCount = rows.length;
       return (
@@ -1061,15 +1101,21 @@ function registerCards() {
         this.run(() => this.details());
       }
       if (el.type === "file" && el.files[0])
-        this.run(async () => {
-          this.documentData = JSON.parse(await el.files[0].text());
-          this.previewRows = await this.rpc("preview", {
-            document: this.documentData,
-            group: this.t("general"),
-          });
-          this._render();
-        });
+        return this.run(() => this.previewImport(el.files[0]));
       this.changedField(el);
+    }
+    async previewImport(file) {
+      this.documentData = null;
+      this.previewRows = null;
+      this._render();
+      const document = JSON.parse(await file.text());
+      const rows = await this.rpc("preview", {
+        document,
+        group: this.t("general"),
+      });
+      this.documentData = document;
+      this.previewRows = rows;
+      this._render();
     }
     async run(fn) {
       if (this.busy) return;
@@ -1193,11 +1239,12 @@ function registerCards() {
             ...this.shadowRoot.querySelectorAll("[data-index]:checked"),
           ].map((e) => this.previewRows[e.dataset.index].name);
           if (!selected.length) throw Error();
-          await this.rpc("restore", {
+          const restored = await this.rpc("restore", {
             selected,
             document: this.documentData,
             group: this.t("general"),
           });
+          if (restored !== selected.length) throw Error();
           return this.close(true);
         }
         default:

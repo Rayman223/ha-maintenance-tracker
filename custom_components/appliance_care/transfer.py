@@ -20,6 +20,7 @@ def snapshot(entries):
         for key, t in entry.subentries.items():
             state = c.data.tasks[key].as_dict()
             state.pop("token")
+            state.pop("sent_targets")
             tasks.append(
                 {
                     "ref": t.unique_id,
@@ -43,7 +44,24 @@ def snapshot(entries):
 def unpack(document, group):
     """Recognize only supported formats, never a full HA backup."""
     if document.get("format") == "appliance_care" and document.get("version") == 1:
-        return document["appliances"]
+        items = document["appliances"]
+        for item in items:
+            # Missing native state would silently reset usage and service history.
+            if not {"cycles", "runtime"} <= item["state"].keys():
+                raise ValueError
+            for task in item["tasks"]:
+                if (
+                    not {
+                        "baseline_cycles",
+                        "baseline_runtime",
+                        "last_service",
+                        "history",
+                        "service_count",
+                    }
+                    <= task["state"].keys()
+                ):
+                    raise ValueError("Incomplete task state")
+        return items
     registry = document.get("data", document)
     if not isinstance(registry, dict) or not isinstance(registry.get("trackers"), list):
         raise ValueError
@@ -109,6 +127,7 @@ def parse_state(item):
             continue
         saved = TaskState.from_dict(raw)
         saved.token = saved.alert = ""
+        saved.sent_targets.clear()
         positive(saved.baseline_cycles)
         positive(saved.baseline_runtime)
         positive(saved.service_count)

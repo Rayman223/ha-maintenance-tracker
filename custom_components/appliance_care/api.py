@@ -38,21 +38,30 @@ def past_date(value):
 
 TEXT = vol.All(str, str.strip, vol.Length(min=1, max=150))
 NUMBER = vol.All(vol.Coerce(float), vol.Range(min=0, max=1000000))
-LIMIT = vol.All(vol.Coerce(int), vol.Range(min=0, max=1000000))
+
+
+def whole_limit(value):
+    """Do not truncate fractional day or cycle limits on import or update."""
+    amount = NUMBER(value)
+    if not amount.is_integer():
+        raise vol.Invalid("expected a whole number")
+    return int(amount)
+
+
 FIELDS = {
     vol.Optional("name"): TEXT,
     vol.Optional("category"): str,
     vol.Optional("instructions"): str,
     vol.Optional("icon"): cv.icon,
-    vol.Optional("limit_cycles"): LIMIT,
+    vol.Optional("limit_cycles"): whole_limit,
     vol.Optional("limit_hours"): NUMBER,
-    vol.Optional("limit_days"): LIMIT,
+    vol.Optional("limit_days"): whole_limit,
     vol.Optional("warn_ratio"): vol.All(vol.Coerce(int), vol.Range(min=50, max=100)),
-    vol.Optional("warn_days"): vol.Any(None, LIMIT),
+    vol.Optional("warn_days"): vol.Any(None, whole_limit),
     vol.Optional("notify"): bool,
-    vol.Optional("initial_date"): past_date,
 }
-TASK = vol.Schema(FIELDS)
+CREATE_FIELDS = {**FIELDS, vol.Optional("initial_date"): past_date}
+TASK = vol.Schema(CREATE_FIELDS)
 APPLIANCE = vol.Schema(
     {
         vol.Required("name"): TEXT,
@@ -192,7 +201,10 @@ async def create_appliance(hass, config, tasks, references=None):
         context={"source": SOURCE_IMPORT},
         data={"config": appliance, "subentries": subentries},
     )
-    if result["type"] != "create_entry":
+    if (
+        result["type"] != "create_entry"
+        or result["result"].state != ConfigEntryState.LOADED
+    ):
         raise invalid()
     return result["result"]
 
@@ -228,7 +240,12 @@ async def query(hass, op, data):
         return transfer.snapshot(entries(hass))
     if op in ("preview", "restore"):
         items = transfer.unpack(data["document"], TEXT(data.get("group", "General")))
-        known = {e.title.casefold() for e in hass.config_entries.async_entries(DOMAIN)}
+        selected = vol.Schema([str])(data.get("selected", []))
+        known = {
+            name.strip().casefold()
+            for e in hass.config_entries.async_entries(DOMAIN)
+            for name in (e.title, e.data["name"])
+        }
         prepared = []
         preview = []
         for item in items:
@@ -246,14 +263,17 @@ async def query(hass, op, data):
             preview.append(
                 {"name": config["name"], "count": len(tasks), "duplicate": duplicate}
             )
-            if not duplicate and config["name"] in data.get("selected", []):
+            if not duplicate and config["name"] in selected:
+                # The flow runs a first refresh before installing the snapshot.
+                # A stale creation date must not fire an automation at that point.
+                for task, prior in zip(tasks, saved, strict=True):
+                    if prior is not None:
+                        task.pop("initial_date", None)
                 prepared.append((config, tasks, state, saved, options, references))
         if op == "preview":
             return preview
         for config, tasks, state, saved, options, references in prepared:
             entry = await create_appliance(hass, config, tasks, references)
-            if entry.state != ConfigEntryState.LOADED:
-                raise invalid()
             await entry.runtime_data.async_restore(state, saved, options)
         return len(prepared)
     if op == "list":
@@ -325,7 +345,7 @@ def register(hass):
             await manage(hass, call.service, call.data)
 
     for name, schema in {
-        "create_task": {vol.Required("entry_id"): str, **FIELDS},
+        "create_task": {vol.Required("entry_id"): str, **CREATE_FIELDS},
         "update_task": {vol.Required("task"): str, **FIELDS},
         "duplicate_task": {vol.Required("task"): str, vol.Required("name"): TEXT},
         "delete_task": {vol.Required("task"): str},
