@@ -342,3 +342,15 @@ async def test_history_filters_and_reload(hass, manual_entry, setup_integration)
     assert coordinator.journal("FILTER")["rows"][0]["cost"] == 19.5
     assert coordinator.journal(limit=1)["total"] == 2
     assert len(coordinator.journal(offset=1)["rows"]) == 1
+
+
+async def test_reload_credits_partial_minute(
+    hass, detecting_entry, freezer, setup_integration, source_entity
+):
+    """Adding a task during a wash must not lose partial intervals."""
+    await setup_integration(detecting_entry)
+    hass.states.async_set(source_entity, "50")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 35)
+    await hass.config_entries.async_reload(detecting_entry.entry_id)
+    assert detecting_entry.runtime_data.data.appliance.runtime == 35
