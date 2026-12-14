@@ -238,3 +238,18 @@ async def test_options_flow_turns_detection_off(
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert detecting_entry.options == {CONF_DETECTION_MODE: DETECTION_MODE_NONE}
     assert detecting_entry.runtime_data.source_entity_id is None
+
+
+async def test_fractional_days_rejected(hass, manual_entry, setup_integration):
+    """The form must not silently truncate the only limit to zero."""
+    await setup_integration(manual_entry)
+    flow = await hass.config_entries.subentries.async_init(
+        (manual_entry.entry_id, SUBENTRY_TYPE_TASK),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        flow["flow_id"],
+        {CONF_NAME: "Filter", CONF_LIMIT_DAYS: 0.5, CONF_WARN_RATIO: 90},
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "whole_limits"}

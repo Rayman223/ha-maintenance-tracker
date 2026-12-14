@@ -111,8 +111,8 @@ create_task:
       selector:
         number:
           mode: box
-          min: 0
-          max: 1000000
+          min: 50
+          max: 100
           step: 1
     warn_days:
       required: false
@@ -181,8 +181,8 @@ update_task:
       selector:
         number:
           mode: box
-          min: 0
-          max: 1000000
+          min: 50
+          max: 100
           step: 1
     warn_days:
       required: false
