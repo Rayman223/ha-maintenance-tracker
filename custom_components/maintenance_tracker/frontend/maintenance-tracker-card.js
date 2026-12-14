@@ -114,12 +114,23 @@ class MaintenanceTrackerCard extends HTMLElement {
     // The layout depends on the config, so rebuild from scratch.
     this._built = false;
     this._rows.clear();
+    this._counterLabel = null;
+    this._registry = null;
     this.innerHTML = "";
-    if (this._hass) this._render();
+    if (this._hass) this.hass = this._hass;
   }
 
   set hass(hass) {
+    const old = this._hass;
     this._hass = hass;
+    if (this._registry !== hass.entities || !this._ids) {
+      this._registry = hass.entities;
+      this._ids = registryIds(hass, TASK_KEY);
+      this._counters = registryIds(hass, COUNTER_KEY);
+    } else if (old && this._ids.length && old.devices === hass.devices &&
+        old.language === hass.language && old.user === hass.user &&
+        [...(this._config.entities || this._ids), ...this._counters, this._config.counter_entity]
+          .every(id => old.states[id] === hass.states[id])) return;
     this._render();
   }
 
@@ -138,7 +149,7 @@ class MaintenanceTrackerCard extends HTMLElement {
     if (this._config.entities) {
       ids = this._config.entities;
     } else {
-      ids = registryIds(hass, TASK_KEY);
+      ids = this._ids;
       if (!ids.length) ids = sniffedTaskIds(hass);
       if (this._config.device) {
         ids = ids.filter(
@@ -167,7 +178,7 @@ class MaintenanceTrackerCard extends HTMLElement {
     if (!deviceId) return null;
 
     return (
-      registryIds(this._hass, COUNTER_KEY).find(
+      this._counters.find(
         (id) => registry[id] && registry[id].device_id === deviceId,
       ) || null
     );
@@ -178,7 +189,8 @@ class MaintenanceTrackerCard extends HTMLElement {
     if (this._config.device) return this._config.device;
     const registry = this._hass.entities || {};
     const first = tasks.length ? registry[tasks[0].entity_id] : null;
-    return first ? first.device_id : null;
+    return first && tasks.every(t => registry[t.entity_id]?.device_id === first.device_id)
+      ? first.device_id : null;
   }
 
   _title(tasks) {
@@ -236,12 +248,14 @@ class MaintenanceTrackerCard extends HTMLElement {
     const seen = new Set();
 
     if (!tasks.length) {
+      this._rows.clear();
       this._listEl.textContent =
         "No maintenance task found. Add an appliance and at least one task from " +
         "Settings → Devices & services, or check that the integration loaded.";
       this._listEl.className = "mt-list mt-empty";
       return;
     }
+    if (this._listEl.classList.contains("mt-empty")) this._listEl.textContent = "";
     this._listEl.className = "mt-list";
 
     tasks.forEach((task, index) => {
@@ -367,6 +381,7 @@ class MaintenanceTrackerCard extends HTMLElement {
       this._footerEl.append(this._counterLabel, this._counterButton);
     }
 
+    this._counterButton.disabled = isUnavailable(counter);
     this._counterButton.onclick = () =>
       this._hass.callService(
         "maintenance_tracker",
