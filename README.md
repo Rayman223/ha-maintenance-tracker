@@ -1,5 +1,7 @@
 # Appliance Care for Home Assistant
 
+[Français](README.fr.md) · [Backups and imports](#backups-and-imports) · [Contributing](CONTRIBUTING.md)
+
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 [![Validate](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/validate.yml/badge.svg)](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/validate.yml)
 [![Lint & Tests](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/tests.yml/badge.svg)](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/tests.yml)
@@ -11,6 +13,12 @@ problem.
 
 > Clean the washing machine drum every 30 cycles, descale it every 6 months,
 > replace the filter every 100 cycles. One appliance, three tasks, one card.
+
+> **Beta 0.1.0** · Use a fresh installation of Appliance Care for testing.
+
+| Compact view | Dark theme |
+| --- | --- |
+| ![Next maintenance](docs/images/compact.png) | ![Compact view in dark mode](docs/images/dark.png) |
 
 ## Features
 
@@ -25,7 +33,10 @@ problem.
 - **Pre-alert before it is due.** A task turns *due soon* at 90 % of its limit
   (configurable) and *due* past it.
 - **Notifications and events** when a task falls due, so automations can react.
-- **History**: last service date, number of services, and an optional note.
+- **Service log and statistics** with notes, parts, meter readings, costs by category and daily totals over 7, 30 or 365 days. Costs are aggregated in the current Home Assistant currency.
+- **Calendar** with one event per predictable task. An ≈ marks a projection based on up to 30 days of usage, available after seven days of observation.
+- **Reminders** with optional pre-alerts, a local delivery hour, persistent notifications and Companion App actions. Snoozing defers the reminder until 09:00 the following day.
+- **Backups** with JSON preview, selective restore by appliance and a CSV service log. Existing appliance names are skipped. Keep exported files private.
 - **A bundled Lovelace card**, registered automatically — no Lovelace resource
   to add by hand.
 
@@ -44,7 +55,7 @@ problem.
 Copy `custom_components/appliance_care` into your Home Assistant
 `config/custom_components/` directory and restart.
 
-Requires Home Assistant **2025.12** or newer.
+Requires Home Assistant **2025.12.0** or newer. To try an unreleased branch, use the manual installation method with that branch’s files.
 
 ## Setting it up
 
@@ -73,8 +84,21 @@ flaky sensor cannot cut a running cycle short.
 
 ### 2. Add maintenance tasks
 
-On the appliance's page, **Add maintenance task**. Set at least one limit; leave
-the others at `0` to ignore them.
+Refresh the browser and choose **Edit dashboard → Add card → Appliance Care**.
+In the default manager, select **Add maintenance** as an administrator.
+Pick an appliance, create another one or use the general group. Select one or
+more suggested tasks, or name your own. Review any suggested sensor and adjust
+the limits to the manufacturer's guidance. Enter the last service date and save.
+An empty or zero limit is ignored. You can also add tasks on the integration page.
+
+For standalone tasks, choose **General · Set up** the first time. If you have
+manual appliances, select the one that already holds those tasks or choose
+**Create a separate group**. The group keeps its history and stays linked
+when you rename it or switch languages.
+
+| Manager | Add a task |
+| --- | --- |
+| ![Manager in French](docs/images/manager.png) | ![Task form with two limits](docs/images/add.png) |
 
 For a washing machine, for example:
 
@@ -84,7 +108,8 @@ For a washing machine, for example:
 | Replace the filter | 100 | — | — |
 | Descale | — | — | 180 |
 
-Tasks can be edited or deleted at any time from the same page.
+Use the row menu to edit, duplicate or delete a task. Deletion also removes
+its history. Download a JSON backup first if you need to keep those records.
 
 ## Entities
 
@@ -92,6 +117,7 @@ For an appliance named *Washing machine* with a task named *Clean the drum*:
 
 | Entity | Description |
 | --- | --- |
+| `calendar.washing_machine_schedule` | Read-only maintenance calendar. |
 | `sensor.washing_machine_cycles` | Lifetime cycle count. |
 | `sensor.washing_machine_runtime` | Lifetime running time, in hours. |
 | `binary_sensor.washing_machine_maintenance_required` | On when **any** task is due. Attributes list which ones. |
@@ -106,7 +132,7 @@ For an appliance named *Washing machine* with a task named *Clean the drum*:
 The task status sensor carries everything a dashboard needs in one place:
 `progress`, `cycles_since_service`, `cycles_limit`, `cycles_remaining`, the same
 three for `hours` and `days`, plus `last_service`, `service_count` and
-`last_note`.
+`last_note`, `task_ref`, `category`, `instructions`, `task_icon`, `next_due` and `estimated`.
 
 ## The dashboard card
 
@@ -127,9 +153,44 @@ device: 1f2e3d4c5b6a79889900112233445566
 | `counter_entity` | auto | Cycle counter shown in the footer. |
 | `show_progress` | `true` | Show the progress bars. |
 | `show_counter` | `true` | Show the footer with the counter and the **+1 cycle** button. |
+| `mode` | `manager` | Use `compact` for tiles or `badge` for a narrow row. |
+| `before` / `after` | 3 / unlimited | Days to display before and after the deadline in compact and badge modes. |
+| `only_due` | false | Show only due tasks in those views. Unavailable entities remain visible for diagnosis. |
+| `count` | 8 | Display up to 1–8 tiles or badges. |
+| `accent` | HA theme | Hex color such as `#117566`. |
+| `circular` / `dial_background` | true / false | Switch between dials and bars, and tint dial faces. |
+| `show_name` / `show_age` / `show_summary` | true | Compact tile name, usage and remaining interval. |
+| `show_notes` / `show_urgency` | false | Compact instructions and priority. |
+| `tile_background` | true | Tint compact tiles and badges. |
 
-Tasks are listed most urgent first. The wrench button on a row marks that task
-as serviced; clicking the name opens the usual more-info dialog.
+![Badge mode](docs/images/badge.png)
+
+The manager lists the most urgent tasks first. Select a status or priority to filter,
+then select it again to clear. Priority is low below 60%, medium from 60%, high
+from 80% and critical when due. Compact and badge cards hide when empty.
+Tasks without a predictable date appear when the warning threshold is reached.
+Select a task name or tile icon for entity details. Confirm completion with the
+date, note, part and cost. Backdating changes the recorded date and uses current
+meter readings. A common cycle counter appears only for one device or an
+explicitly configured counter.
+
+## Backups and imports
+
+Administrators can export a JSON backup from the manager. To restore it, choose
+**Import**, preview the file and select the appliances to create. Existing names
+are skipped. A task keeps its automation reference when available. Check the
+task menu for any new references. Running cycles and old notification buttons
+are discarded. CSV files are for spreadsheets only.
+
+You can also import the calendar registry from thanhn062’s Maintenance Tracker.
+The importer reads a `trackers` list at the top level or under `data`. Each item
+needs `title`, `lifespan_days` and `last_done`. It also accepts category, icon and
+notes. These tasks go into the general group with no usage counters. If that group
+already exists under any name, or an appliance uses the same name, the preview
+flags a duplicate and skips the import.
+
+Keep exported files private. Never upload full Home Assistant backups or
+`core.config_entries` through the card.
 
 ## Services
 
@@ -137,7 +198,34 @@ as serviced; clicking the name opens the usual more-info dialog.
 | --- | --- | --- |
 | `appliance_care.add_cycles` | the appliance's *Cycles* sensor | Adds `count` cycles (negative to correct a miscount). |
 | `appliance_care.set_cycles` | the appliance's *Cycles* sensor | Sets the counter to an absolute value. |
-| `appliance_care.mark_serviced` | a task status sensor | Records the task as done, with an optional `note` and `serviced_at`. |
+| `appliance_care.add_runtime` | runtime sensor | Adds or corrects `hours`. |
+| `appliance_care.mark_serviced` | task sensor or `task` reference | Records completion with optional `serviced_at`, `note`, `part` and `cost`. |
+| `appliance_care.snooze` | task sensor or `task` reference | Defers a reminder until tomorrow. |
+| `appliance_care.create_task` | `entry_id` | Requires a name and a positive `limit_cycles`, `limit_hours` or `limit_days`. |
+| `appliance_care.update_task` | `task` | Changes selected fields while retaining history. |
+| `appliance_care.duplicate_task` | `task` and `name` | Starts a new history for the copy. |
+| `appliance_care.delete_task` | `task` | Deletes the task and its history. |
+| `appliance_care.reload` | none | Reloads all active appliances. |
+
+Task management and reload require administrator access. Completion and snooze
+require control of the corresponding task sensor. The admin WebSocket command
+`appliance_care/manage` takes an `op` and a `data` object. Supported operations
+are `list`, `create`, `batch`, `journal`, `statistics`, `settings`, `export`, `preview` and `restore`.
+
+An NFC automation can use the stable reference shown in the task menu.
+Replace the example IDs with your own.
+
+```yaml
+triggers:
+  - trigger: tag
+    tag_id: washer_filter
+actions:
+  - action: appliance_care.mark_serviced
+    data:
+      task: washing_machine_replace_the_filter
+```
+
+You can also use an entity target.
 
 ```yaml
 action: appliance_care.mark_serviced
@@ -206,6 +294,7 @@ ruff check . && ruff format --check .
 python scripts/build_translations.py --check   # keeps translations/en.json in sync
 pytest
 node --check custom_components/appliance_care/frontend/appliance-care-card.js
+node --test tests/*.mjs
 ```
 
 English wording lives in `strings.json`; `translations/en.json` is generated
@@ -225,4 +314,4 @@ python scripts/build_brand_assets.py
 
 [MIT](LICENSE)
 
-Upgrading an existing installation? Follow the [migration guide](MIGRATION.md) before updating.
+[HACS release checklist](docs/HACS.md) · [Implementation plan](docs/plan/appliance-care.md)

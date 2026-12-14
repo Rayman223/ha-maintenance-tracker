@@ -33,8 +33,8 @@
       }
     },
     "abort": {
-      "no_name": "Enter a name between 1 and 150 characters.",
-      "already_configured": "An appliance with this name already exists."
+      "already_configured": "An appliance with this name already exists.",
+      "no_name": "Enter a name between 1 and 150 characters."
     }
   },
   "options": {

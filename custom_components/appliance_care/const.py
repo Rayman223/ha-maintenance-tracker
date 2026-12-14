@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "appliance_care"
+GENERAL_GROUP_ID: Final = "general"
 
 PLATFORMS: Final = ["binary_sensor", "button", "sensor", "calendar"]
 

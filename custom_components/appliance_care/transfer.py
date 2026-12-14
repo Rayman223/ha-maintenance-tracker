@@ -6,6 +6,7 @@ from math import isfinite
 import voluptuous as vol
 from homeassistant.util import dt as dt_util
 
+from .const import GENERAL_GROUP_ID
 from .models import ApplianceState, TaskState
 
 
@@ -32,6 +33,7 @@ def snapshot(entries):
         result.append(
             {
                 "name": entry.title,
+                "general": entry.unique_id == GENERAL_GROUP_ID,
                 "config": config,
                 "settings": c.reminders,
                 "tasks": tasks,
@@ -76,7 +78,7 @@ def unpack(document, group):
             "instructions": item.get("notes", ""),
         }
         tasks.append({"name": config["name"], "config": config})
-    return [{"name": group, "config": {"name": group}, "tasks": tasks}]
+    return [{"name": group, "general": True, "config": {"name": group}, "tasks": tasks}]
 
 
 def positive(number):

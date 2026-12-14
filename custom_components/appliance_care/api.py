@@ -18,7 +18,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from . import transfer
-from .const import DOMAIN
+from .const import CONF_DETECTION_MODE, DETECTION_MODE_NONE, DOMAIN, GENERAL_GROUP_ID
 
 
 def invalid():
@@ -153,6 +153,34 @@ def resolve(hass, ref):
     return matches[0]
 
 
+def general_entry(hass):
+    """Include disabled groups when reserving the singleton identity."""
+    return hass.config_entries.async_entry_for_domain_unique_id(
+        DOMAIN, GENERAL_GROUP_ID
+    )
+
+
+def can_link_general(entry):
+    """Only explicitly selected manual entries may become the general group."""
+    return (
+        entry.unique_id is None
+        and entry.options.get(
+            CONF_DETECTION_MODE,
+            entry.data.get(CONF_DETECTION_MODE, DETECTION_MODE_NONE),
+        )
+        == DETECTION_MODE_NONE
+    )
+
+
+def appliance_names(hass):
+    """Include both current titles and names reserved by the import flow."""
+    return {
+        name.strip().casefold()
+        for e in hass.config_entries.async_entries(DOMAIN)
+        for name in (e.title, e.data["name"])
+    }
+
+
 def describe(hass, entry):
     """Resolve registry IDs without relying on localized names."""
     registry = er.async_get(hass)
@@ -161,6 +189,8 @@ def describe(hass, entry):
     return {
         "id": entry.entry_id,
         "name": entry.title,
+        "general": entry.unique_id == GENERAL_GROUP_ID,
+        "can_link_general": can_link_general(entry),
         "counter": counter,
         "device": device.device_id if device else None,
         "settings": entry.runtime_data.reminders,
@@ -188,7 +218,7 @@ def validate_appliance(config):
     return appliance
 
 
-async def create_appliance(hass, config, tasks, references=None):
+async def create_appliance(hass, config, tasks, references=None, *, general=False):
     """Create one entry with its initial tasks through the integration flow."""
     appliance = validate_appliance(config)
     used = refs(hass)
@@ -199,7 +229,7 @@ async def create_appliance(hass, config, tasks, references=None):
     result = await hass.config_entries.flow.async_init(
         DOMAIN,
         context={"source": SOURCE_IMPORT},
-        data={"config": appliance, "subentries": subentries},
+        data={"config": appliance, "subentries": subentries, "general": general},
     )
     if (
         result["type"] != "create_entry"
@@ -241,17 +271,16 @@ async def query(hass, op, data):
     if op in ("preview", "restore"):
         items = transfer.unpack(data["document"], TEXT(data.get("group", "General")))
         selected = vol.Schema([str])(data.get("selected", []))
-        known = {
-            name.strip().casefold()
-            for e in hass.config_entries.async_entries(DOMAIN)
-            for name in (e.title, e.data["name"])
-        }
+        known = appliance_names(hass)
+        has_general = general_entry(hass) is not None
         prepared = []
         preview = []
         for item in items:
             config = validate_appliance({**item["config"], "name": item["name"]})
             name = config["name"].casefold()
-            duplicate = name in known
+            general = vol.Schema(bool)(item.get("general", False))
+            duplicate = name in known or (general and has_general)
+            has_general |= general
             known.add(name)
             tasks = [validate_task(t["config"]) for t in item["tasks"]]
             references = [
@@ -269,17 +298,33 @@ async def query(hass, op, data):
                 for task, prior in zip(tasks, saved, strict=True):
                     if prior is not None:
                         task.pop("initial_date", None)
-                prepared.append((config, tasks, state, saved, options, references))
+                prepared.append(
+                    (config, tasks, state, saved, options, references, general)
+                )
         if op == "preview":
             return preview
-        for config, tasks, state, saved, options, references in prepared:
-            entry = await create_appliance(hass, config, tasks, references)
+        for config, tasks, state, saved, options, references, general in prepared:
+            entry = await create_appliance(
+                hass, config, tasks, references, general=general
+            )
             await entry.runtime_data.async_restore(state, saved, options)
         return len(prepared)
     if op == "list":
         return [describe(hass, e) for e in entries(hass)]
     if op == "create":
-        entry = await create_appliance(hass, data["config"], data["tasks"])
+        config = data["config"]
+        general = data.get("general") is True
+        if general:
+            # An unrelated appliance may already use the localized group name.
+            name = TEXT(config["name"])
+            known = appliance_names(hass)
+            title = name
+            number = 1
+            while title.casefold() in known:
+                number += 1
+                title = f"{name} ({number})"
+            config = {"name": title}
+        entry = await create_appliance(hass, config, data["tasks"], general=general)
         return entry.entry_id
     entry = next((e for e in entries(hass) if e.entry_id == data["entry_id"]), None)
     if not entry:
@@ -288,6 +333,10 @@ async def query(hass, op, data):
     if op == "batch":
         used = refs(hass)
         tasks = [new_task(entry.title, t, used) for t in data["tasks"]]
+        if data.get("general") is True:
+            if not tasks or not can_link_general(entry) or general_entry(hass):
+                raise invalid()
+            hass.config_entries.async_update_entry(entry, unique_id=GENERAL_GROUP_ID)
         for info in tasks:
             info["data"] = MappingProxyType(info["data"])
             hass.config_entries.async_add_subentry(entry, ConfigSubentry(**info))

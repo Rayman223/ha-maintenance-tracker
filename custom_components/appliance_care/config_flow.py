@@ -17,6 +17,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
+from .api import new_task, refs
 from .const import (
     CONF_ACTIVE_STATES,
     CONF_DETECTION_MODE,
@@ -39,6 +40,7 @@ from .const import (
     DETECTION_MODE_THRESHOLD,
     DETECTION_MODES,
     DOMAIN,
+    GENERAL_GROUP_ID,
     SUBENTRY_TYPE_TASK,
 )
 
@@ -246,6 +248,9 @@ class MaintenanceTrackerConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_import(self, user_input):
         """Create an appliance and its selected tasks in one operation."""
         config = user_input["config"]
+        if user_input.get("general"):
+            await self.async_set_unique_id(GENERAL_GROUP_ID)
+            self._abort_if_unique_id_configured()
         self._async_abort_entries_match({CONF_NAME: config[CONF_NAME]})
         return self.async_create_entry(
             title=config[CONF_NAME], data=config, subentries=user_input["subentries"]
@@ -327,8 +332,9 @@ class MaintenanceTaskSubentryFlow(ConfigSubentryFlow):
         if user_input is not None:
             errors = _validate_task(user_input)
             if not errors:
+                info = new_task(self._get_entry().title, user_input, refs(self.hass))
                 return self.async_create_entry(
-                    title=user_input[CONF_NAME], data=user_input
+                    title=info["title"], data=info["data"], unique_id=info["unique_id"]
                 )
 
         return self.async_show_form(

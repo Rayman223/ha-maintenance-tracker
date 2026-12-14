@@ -379,18 +379,6 @@ async def test_action_and_replay(hass, manual_entry, setup_integration, freezer)
     assert task.service_count == 1
 
 
-async def test_reload_credits_partial_minute(
-    hass, detecting_entry, freezer, setup_integration, source_entity
-):
-    """Adding a task during a wash must not lose partial intervals."""
-    await setup_integration(detecting_entry)
-    hass.states.async_set(source_entity, "50")
-    await hass.async_block_till_done()
-    await _advance(hass, freezer, 35)
-    await hass.config_entries.async_reload(detecting_entry.entry_id)
-    assert detecting_entry.runtime_data.data.appliance.runtime == 35
-
-
 async def test_usage_due_date_is_stable(hass, manual_entry, setup_integration, freezer):
     """The compact visibility window counts from the first overdue day."""
     await setup_integration(manual_entry)
@@ -405,6 +393,18 @@ async def test_usage_due_date_is_stable(hass, manual_entry, setup_integration, f
     assert c.data.progress[key].usage_due == deadline
     await c.async_mark_serviced(key)
     assert c.data.progress[key].usage_due is None
+
+
+async def test_reload_credits_partial_minute(
+    hass, detecting_entry, freezer, setup_integration, source_entity
+):
+    """Adding a task during a wash must not lose partial intervals."""
+    await setup_integration(detecting_entry)
+    hass.states.async_set(source_entity, "50")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 35)
+    await hass.config_entries.async_reload(detecting_entry.entry_id)
+    assert detecting_entry.runtime_data.data.appliance.runtime == 35
 
 
 async def test_snooze_before_due(hass, manual_entry, setup_integration, freezer):

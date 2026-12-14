@@ -130,6 +130,7 @@ async def test_add_task_subentry(
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert len(manual_entry.subentries) == 2
+    assert result["unique_id"] == "washing_machine_descale"
     assert hass.states.get("sensor.washing_machine_descale") is not None
     assert all(hass.states.get(entity.entity_id) for entity in original_entities)
     assert {

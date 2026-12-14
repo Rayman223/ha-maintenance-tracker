@@ -3,7 +3,8 @@
 import pytest
 from custom_components.appliance_care.api import query
 from custom_components.appliance_care.const import DOMAIN
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.core import Context
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
 
 
 async def test_create_and_use_task(hass, manual_entry, setup_integration):
@@ -122,6 +123,24 @@ async def test_restore_keeps_available_ref(hass, manual_entry, setup_integration
     assert sum(t["ref"] == "before_rename" for e in listing for t in e["tasks"]) == 1
 
 
+async def test_read_only_user(
+    hass, manual_entry, setup_integration, hass_read_only_user
+):
+    """A read-only user cannot change tasks or reset progress."""
+    await setup_integration(manual_entry)
+    ref = next(iter(manual_entry.subentries))
+    for action in ("delete_task", "mark_serviced", "snooze"):
+        with pytest.raises(Unauthorized):
+            await hass.services.async_call(
+                DOMAIN,
+                action,
+                {"task": ref},
+                blocking=True,
+                context=Context(user_id=hass_read_only_user.id),
+            )
+    assert manual_entry.runtime_data.journal()["rows"] == []
+
+
 async def test_restore_validates_all_first(hass, manual_entry, setup_integration):
     """A bad second device must not cause a partial restore."""
     await setup_integration(manual_entry)
@@ -163,3 +182,104 @@ async def test_incomplete_backup_rejected(hass, manual_entry, setup_integration)
     with pytest.raises(ValueError, match="Incomplete task state"):
         await query(hass, "restore", {"document": doc, "selected": ["Broken"]})
     assert len(await query(hass, "list", {})) == 1
+
+
+async def test_general_group_identity(hass, manual_entry, setup_integration):
+    """The group survives a rename, a reload and a portable backup."""
+    await setup_integration(manual_entry)
+    payload = {
+        "general": True,
+        "config": {"name": "Général"},
+        "tasks": [{"name": "Filter", "limit_days": 10}],
+    }
+    group_id = await query(hass, "create", payload)
+    group = hass.config_entries.async_get_entry(group_id)
+    hass.config_entries.async_update_entry(group, title="Maison")
+    await hass.async_block_till_done()
+    listing = await query(hass, "list", {})
+    assert [a["id"] for a in listing if a["general"]] == [group_id]
+
+    # A stale English form must never create a second group.
+    payload["config"]["name"] = "General"
+    with pytest.raises(ServiceValidationError):
+        await query(hass, "create", payload)
+    doc = await query(hass, "export", {})
+    item = next(a for a in doc["appliances"] if a["general"])
+    item["name"] = "General"
+    request = {"document": doc, "selected": ["General"]}
+    assert await query(hass, "restore", request) == 0
+    await hass.config_entries.async_remove(group_id)
+    assert await query(hass, "restore", request) == 1
+    listing = await query(hass, "list", {})
+    assert [a["name"] for a in listing if a["general"]] == ["General"]
+
+
+async def test_link_general_group(hass, manual_entry, setup_integration):
+    """Explicit adoption keeps the original entry and its maintenance history."""
+    await setup_integration(manual_entry)
+    old_id = await query(
+        hass,
+        "create",
+        {
+            "config": {"name": "Général"},
+            "tasks": [{"name": "Clean", "limit_days": 30}],
+        },
+    )
+    old = hass.config_entries.async_get_entry(old_id)
+    first = next(iter(old.subentries))
+    await old.runtime_data.async_mark_serviced(first, note="Before")
+    listing = await query(hass, "list", {})
+    assert next(a for a in listing if a["id"] == old_id)["can_link_general"]
+    request = {
+        "general": True,
+        "entry_id": old_id,
+        "tasks": [{"name": "Filter", "limit_days": 5}],
+    }
+    assert await query(hass, "batch", request) == 1
+    await hass.async_block_till_done()
+    assert len(old.subentries) == 2
+    assert old.runtime_data.journal()["rows"][0]["note"] == "Before"
+    listing = await query(hass, "list", {})
+    assert [a["id"] for a in listing if a["general"]] == [old_id]
+    with pytest.raises(ServiceValidationError):
+        await query(hass, "batch", request)
+    assert len(old.subentries) == 2
+
+
+async def test_unrelated_general_name(hass, detecting_entry, setup_integration):
+    """An appliance named General cannot be silently repurposed."""
+    await setup_integration(detecting_entry)
+    hass.config_entries.async_update_entry(detecting_entry, title="General")
+    await hass.async_block_till_done()
+    task = {"name": "Clean", "limit_days": 10}
+    with pytest.raises(ServiceValidationError):
+        await query(
+            hass,
+            "batch",
+            {"entry_id": detecting_entry.entry_id, "tasks": [task], "general": True},
+        )
+    group_id = await query(
+        hass,
+        "create",
+        {"general": True, "config": {"name": "General"}, "tasks": [task]},
+    )
+    assert hass.config_entries.async_get_entry(group_id).title == "General (2)"
+    assert len(detecting_entry.subentries) == 1
+
+
+async def test_tracker_group_across_languages(hass, manual_entry, setup_integration):
+    """A second registry import cannot bypass duplicate checks by changing locale."""
+    await setup_integration(manual_entry)
+    request = {
+        "group": "Général",
+        "document": {
+            "trackers": [
+                {"title": "Dust", "lifespan_days": 7, "last_done": "2024-01-01"}
+            ]
+        },
+        "selected": ["Général"],
+    }
+    assert await query(hass, "restore", request) == 1
+    request.update(group="General", selected=["General"])
+    assert (await query(hass, "preview", request))[0]["duplicate"]
+    assert await query(hass, "restore", request) == 0

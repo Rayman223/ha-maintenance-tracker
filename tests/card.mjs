@@ -3,73 +3,117 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 const tags = new Map();
-const context = { HTMLElement: class {}, window:{}, customElements:{get:key=>tags.get(key), define:(key,value)=>tags.set(key,value)},Intl};
-vm.runInNewContext(readFileSync("custom_components/appliance_care/frontend/appliance-care-card.js","utf8"),context);
+const context = {
+  HTMLElement: class {},
+  window: {},
+  customElements: {
+    get: (key) => tags.get(key),
+    define: (key, value) => tags.set(key, value),
+  },
+  Intl,
+};
+vm.runInNewContext(
+  readFileSync(
+    "custom_components/appliance_care/frontend/appliance-care-card.js",
+    "utf8",
+  ),
+  context,
+);
 const Card = tags.get("appliance-care-card");
-test("global counter is never inferred from the most urgent appliance",()=>{
-  const card=new Card();
-  card._hass={entities:{a:{device_id:"A"},b:{device_id:"B"}}};
-  assert.equal(card._deviceId([{entity_id:"a"},{entity_id:"b"}]),null);
-  assert.equal(card._deviceId([{entity_id:"a"}]),"A");
+test("global counter is never inferred from the most urgent appliance", () => {
+  const card = new Card();
+  card._hass = { entities: { a: { device_id: "A" }, b: { device_id: "B" } } };
+  assert.equal(card._deviceId([{ entity_id: "a" }, { entity_id: "b" }]), null);
+  assert.equal(card._deviceId([{ entity_id: "a" }]), "A");
 });
-test("localization follows runtime language and falls back by key",async()=>{
-  context.fetch=async url=>({ok:true,json:async()=>url.includes("/es.")?{tasks:"Tareas"}:{tasks:"Tasks",name:"Name"}});
-  const card=new Card();
-  card._render=()=>{};
-  await card.localize({language:"es-MX"});
-  assert.equal(card.t("tasks"),"Tareas");
-  assert.equal(card.t("name"),"Name");
-  await card.localize({language:"zz"});
-  assert.equal(card.t("tasks"),"Tasks");
+test("localization follows runtime language and falls back by key", async () => {
+  context.fetch = async (url) => ({
+    ok: true,
+    json: async () =>
+      url.includes("/es.")
+        ? { tasks: "Tareas" }
+        : { tasks: "Tasks", name: "Name" },
+  });
+  const card = new Card();
+  card._render = () => {};
+  await card.localize({ language: "es-MX" });
+  assert.equal(card.t("tasks"), "Tareas");
+  assert.equal(card.t("name"), "Name");
+  await card.localize({ language: "zz" });
+  assert.equal(card.t("tasks"), "Tasks");
 });
-test("locally filters user text without treating it as markup",()=>{
- const card=new Card();
- card._hass={entities:{},devices:{},config:{time_zone:"Europe/Brussels"}};
- card.locale="fr-BE";
- card._strings=JSON.parse(readFileSync("custom_components/appliance_care/frontend/translations/fr.json","utf8"));
- const task={entity_id:"sensor.x",state:"ok",attributes:{task:"<img> Filtre",category:"Cuisine",days_remaining:2,days_limit:30}};
- card.filters={search:"filtre",category:"Cuisine"};
- assert.equal(card.selected([task]).length,1);
- assert.ok(card.row(task).includes("&lt;img&gt;"));
- assert.equal(card.hint(task),"Encore 2 jours");
-});
-test("compact tiles escape names and preserve the chosen item count",()=>{
- const c=new Card();c.setConfig({mode:"compact",count:1});
- c.locale="en"; c._strings={};
- const t={entity_id:"sensor.x",state:"due_soon",attributes:{task:"<tag>",progress:40}};
- assert.equal(c.visible([t,t]).length,1);
- assert.ok(c.mini(t).includes("&lt;tag&gt;"));
-});
-test("overdue stays visible by default and user-configured windows work",()=>{
- const c=new Card();c.setConfig({mode:"badge"});
- const future={state:"ok",attributes:{next_due:"2099-01-01",progress:70}};
- const old={state:"overdue",attributes:{next_due:"2020-01-01",progress:100}};
- assert.equal(c.visible([future,old]).length,1);
- assert.equal(c.priority(future),"medium");
- c.setConfig({after:14});assert.equal(c.visible([old]).length,0);
-});
-test("an empty dashboard always renders its summary and admin creation action",()=>{
- const c=new Card();c.setConfig({});c._hass={user:{is_admin:true},states:{},entities:{}};
- c.locale="fr";c._strings=JSON.parse(readFileSync("custom_components/appliance_care/frontend/translations/fr.json","utf8"));
- assert.match(c.headerAction(),/Ajouter un entretien/);
- assert.match(c.content([]),/Aucun entretien/);
-});
-
-
-test("calendar uses the configured timezone at month boundaries", () => {
-  const c = new Card();
-  c._hass = { config: { time_zone: "Europe/Brussels" } };
-  c.dateInput = () => "2026-04-01";
-  c.locale = "en";
-  const event = {
-    attributes: { next_due: "2026-03-31T22:30:00Z", task: "Filter" },
+test("locally filters user text without treating it as markup", () => {
+  const card = new Card();
+  card._hass = {
+    entities: {},
+    devices: {},
+    config: { time_zone: "Europe/Brussels" },
   };
-  assert.match(c.calendar([event]), /Filter/);
-  c.month = -1;
-  assert.doesNotMatch(c.calendar([event]), /Filter/);
+  card.locale = "fr-BE";
+  card._strings = JSON.parse(
+    readFileSync(
+      "custom_components/appliance_care/frontend/translations/fr.json",
+      "utf8",
+    ),
+  );
+  const task = {
+    entity_id: "sensor.x",
+    state: "ok",
+    attributes: {
+      task: "<img> Filtre",
+      category: "Cuisine",
+      days_remaining: 2,
+      days_limit: 30,
+    },
+  };
+  card.filters = { search: "filtre", category: "Cuisine" };
+  assert.equal(card.selected([task]).length, 1);
+  assert.ok(card.row(task).includes("&lt;img&gt;"));
+  assert.equal(card.hint(task), "Encore 2 jours");
 });
-
-
+test("compact tiles escape names and preserve the chosen item count", () => {
+  const c = new Card();
+  c.setConfig({ mode: "compact", count: 1 });
+  c.locale = "en";
+  c._strings = {};
+  const t = {
+    entity_id: "sensor.x",
+    state: "due_soon",
+    attributes: { task: "<tag>", progress: 40 },
+  };
+  assert.equal(c.visible([t, t]).length, 1);
+  assert.ok(c.mini(t).includes("&lt;tag&gt;"));
+});
+test("overdue stays visible by default and user-configured windows work", () => {
+  const c = new Card();
+  c.setConfig({ mode: "badge" });
+  const future = {
+    state: "ok",
+    attributes: { next_due: "2099-01-01", progress: 70 },
+  };
+  const old = {
+    state: "overdue",
+    attributes: { next_due: "2020-01-01", progress: 100 },
+  };
+  assert.equal(c.visible([future, old]).length, 1);
+  assert.equal(c.priority(future), "medium");
+  c.setConfig({ after: 14 });
+  assert.equal(c.visible([old]).length, 0);
+});
+test("an empty dashboard always renders its summary and admin creation action", () => {
+  const c = new Card();
+  c.setConfig({});
+  c._hass = { user: { is_admin: true }, states: {}, entities: {} };
+  c.locale = "fr";
+  c._strings = JSON.parse(
+    readFileSync(
+      "custom_components/appliance_care/frontend/translations/fr.json",
+      "utf8",
+    ),
+  );
+  assert.match(c.headerAction(), /Ajouter un entretien/);
+  assert.match(c.content([]), /Aucun entretien/);
+});
 test("editing uses the registered update service and stable reference", async () => {
   const card = new Card();
   const calls = [];
@@ -86,16 +130,39 @@ test("editing uses the registered update service and stable reference", async ()
     ],
   ]);
 });
-
+test("calendar uses the configured timezone at month boundaries", () => {
+  const c = new Card();
+  c._hass = { config: { time_zone: "Europe/Brussels" } };
+  c.dateInput = () => "2026-04-01";
+  c.locale = "en";
+  const event = {
+    attributes: { next_due: "2026-03-31T22:30:00Z", task: "Filter" },
+  };
+  assert.match(c.calendar([event]), /Filter/);
+  c.month = -1;
+  assert.doesNotMatch(c.calendar([event]), /Filter/);
+});
+test("an unreachable translation server falls back to English", async () => {
+  context.fetch = async (url) => {
+    if (url.includes("/it.")) throw Error("offline");
+    return { ok: true, json: async () => ({ tasks: "Tasks" }) };
+  };
+  const c = new Card();
+  await c.localize({ language: "it-IT" });
+  assert.equal(c.t("tasks"), "Tasks");
+});
 
 test("only task sensors can be actionable and statuses are plain text", () => {
   const card = new Card();
   const id = "sensor.counter";
   card.setConfig({ entities: [id] });
-  const state = {entity_id:id, state:"<b>other</b>", attributes:{}};
+  const state = { entity_id: id, state: "<b>other</b>", attributes: {} };
   card._hass = {
-    entities: {[id]: {platform:"appliance_care", translation_key:"cycles"}},
-    states: {[id]:state}, config: {time_zone:"Europe/Brussels"},
+    entities: {
+      [id]: { platform: "appliance_care", translation_key: "cycles" },
+    },
+    states: { [id]: state },
+    config: { time_zone: "Europe/Brussels" },
   };
   assert.equal(card.tasks().length, 0);
   assert.doesNotMatch(card.row(state), /<b>other/);
@@ -107,32 +174,30 @@ test("only task sensors can be actionable and statuses are plain text", () => {
 test("a failed file selection invalidates the previously approved import", async () => {
   const card = new Card();
   card._render = () => {};
-  card.rpc = async () => [{name:"First"}];
-  await card.previewImport({text: async () => "{}"});
+  card.rpc = async () => [{ name: "First" }];
+  await card.previewImport({ text: async () => "{}" });
   assert.equal(card.previewRows.length, 1);
-  await assert.rejects(card.previewImport({text: async () => "invalid"}));
+  await assert.rejects(card.previewImport({ text: async () => "invalid" }));
   assert.equal(card.previewRows, null);
   assert.equal(card.documentData, null);
 });
-
 
 test("losing admin rights clears the open journal and backup", () => {
   const c = new Card();
   c.setConfig({});
   c._render = () => {};
   c.localize = () => {};
-  c._hass = {user:{id:"user",is_admin:true}};
+  c._hass = { user: { id: "user", is_admin: true } };
   c.tab = "journal";
-  c.result = {rows:[{}]};
-  c.documentData = {appliances:[]};
+  c.result = { rows: [{}] };
+  c.documentData = { appliances: [] };
   c.panel = () => "private";
-  c.hass = {user:{id:"user",is_admin:false},entities:{},states:{}};
+  c.hass = { user: { id: "user", is_admin: false }, entities: {}, states: {} };
   assert.equal(c.result, null);
   assert.equal(c.panel, null);
   assert.equal(c.documentData, null);
   assert.equal(c.tab, "tasks");
 });
-
 
 test("an old admin response cannot repopulate a different session", async () => {
   const c = new Card();
@@ -141,6 +206,83 @@ test("an old admin response cannot repopulate a different session", async () => 
     callWS: async () => ({ appliances: [] }),
   };
   const pending = c.rpc("export");
-  c._hass = {user:{id:"next", is_admin:true}};
+  c._hass = { user: { id: "next", is_admin: true } };
   await assert.rejects(pending);
+});
+
+test("the translated General option targets the same entry in both languages", async () => {
+  const card = new Card();
+  card.catalog = [
+    { id: "ordinary", name: "General", can_link_general: true },
+    { id: "stable", name: "Général", general: true },
+  ];
+  for (const language of ["fr", "en"]) {
+    card._strings = JSON.parse(
+      readFileSync(
+        "custom_components/appliance_care/frontend/translations/" +
+          language +
+          ".json",
+        "utf8",
+      ),
+    );
+    const html = card.groupOptions(card.catalog);
+    assert.equal(html.match(/value="stable"/g).length, 1);
+    assert.match(html, /value="ordinary"/);
+    assert.doesNotMatch(html, /general_target|value="general"/);
+    assert.match(
+      html,
+      language === "en"
+        ? /value="stable"[^>]*>General · Général/
+        : /value="stable"[^>]*>Général/,
+    );
+  }
+  card.readTask = () => ({ name: "Filter", limit_days: 10 });
+  card.close = () => {};
+  let target;
+  card._hass = {
+    callService: async (_, service, data) => {
+      assert.equal(service, "create_task");
+      target = data.entry_id;
+    },
+  };
+  await card.submit({
+    dataset: { kind: "create" },
+    elements: { entry: { value: "stable" } },
+    querySelectorAll: () => [{}],
+  });
+  assert.equal(target, "stable");
+});
+
+test("an unmarked namesake is linked only by explicit selection", async () => {
+  const card = new Card();
+  card._strings = { general: "General" };
+  card.catalog = [{ id: "legacy", name: "General", can_link_general: true }];
+  assert.match(
+    card.groupOptions(card.catalog),
+    /name="general_target" required/,
+  );
+  const elements = {
+    entry: { value: "general" },
+    general_target: { value: "" },
+  };
+  const form = {
+    dataset: { kind: "create" },
+    elements,
+    querySelectorAll: () => [{}],
+  };
+  card.readTask = () => ({ name: "Clean", limit_days: 14 });
+  card.close = () => {};
+  const calls = [];
+  card.rpc = async (op, data) => calls.push([op, data]);
+  await assert.rejects(card.submit(form));
+  assert.equal(calls.length, 0);
+  elements.general_target.value = "new";
+  await card.submit(form);
+  assert.equal(calls[0][0], "create");
+  assert.equal(calls[0][1].general, true);
+  elements.general_target.value = "legacy";
+  await card.submit(form);
+  assert.equal(calls[1][0], "batch");
+  assert.equal(calls[1][1].entry_id, "legacy");
+  assert.equal(calls[1][1].general, true);
 });
