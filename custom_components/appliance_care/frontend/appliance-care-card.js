@@ -53,6 +53,9 @@ function dictionary(language) {
   }
   return languages.get(language);
 }
+// Home Assistant may replace the native registry while booting. Define the
+// classes only after its root has registered with the final registry.
+function registerCards() {
 class Localized extends HTMLElement {
   _strings = {};
   async localize(hass) {
@@ -71,7 +74,7 @@ class Localized extends HTMLElement {
     }
   }
   t(key, vars={}) {
-    return (this._strings[key] || key).replace(/{(\w+)}/g, (_,k)=>vars[k] ?? "");
+    return (Object.hasOwn(this._strings, key) ? this._strings[key] : key).replace(/{(\w+)}/g, (_,k)=>vars[k] ?? "");
   }
   unit(value, kind) {
     const n = Math.round(Math.abs(value)*10)/10;
@@ -187,7 +190,7 @@ class ApplianceCard extends Localized {
     await this._hass.callService(PLATFORM,"mark_serviced",payload,{entity_id:id});
   }else{
     const payload=kind==="edit"?this.readTask(form):kind==="duplicate"?{name:d.get("name")}:{};
-    await this._hass.callService(PLATFORM,kind+"_task",{task:id,...payload});
+    await this._hass.callService(PLATFORM,kind==="edit"?"update_task":kind+"_task",{task:id,...payload});
   }
   this.close(true);
  }
@@ -208,7 +211,8 @@ class ApplianceCard extends Localized {
   if(el.name!=="preset")return;
   const container=form.querySelector("[data-fields]");
   if(el.checked){
-   container.querySelector("[data-task]:not([data-preset])")?.remove();
+   const draft=container.querySelector("[data-task]:not([data-preset])");
+   if(draft&&!draft.dataset.modified)draft.remove();
    const data=this.presets.find(x=>x.key===el.value);
    container.insertAdjacentHTML("beforeend",this.taskFields(data));
    container.lastElementChild.dataset.preset=el.value;
@@ -245,10 +249,10 @@ class ApplianceCard extends Localized {
   <div class="line"><ha-icon data-symbol icon="${esc(data.icon||"mdi:wrench")}"></ha-icon><strong data-preview>${esc(data.name)}</strong></div>
   ${this.field("name",data.name,"text","required maxlength=150")}
   <div class="grid">${this.field("category",data.category)}<label>${this.t("icon")}
-  <input name="icon" value="${esc(data.icon||"mdi:wrench")}" pattern="mdi:[a-z0-9-]+" required>
+  <input name="icon" value="${esc(data.icon||"mdi:wrench")}" pattern="mdi:[a-z0-9]+(-[a-z0-9]+)*" required>
   <ha-icon-picker></ha-icon-picker></label></div>
   <small>${this.t("limits")}</small><div class="grid">
-  ${["cycles","hours","days"].map(k=>this.field("limit_"+k,data["limit_"+k]||"","number",`min="${k==="hours"?0.5:1}" step="${k==="hours"?0.5:1}" max="1000000"`)).join("")}
+  ${["cycles","hours","days"].map(k=>this.field("limit_"+k,data["limit_"+k]||"","number",`min="${k==="hours"?0.01:1}" step="${k==="hours"?0.01:1}" max="1000000"`)).join("")}
   </div><small data-runtime hidden>${this.t("limit_warning")}</small>
   ${edit?"":this.field("initial_date",data.initial_date||this.dateInput(),"date",`max="${this.dateInput()}"`,"last")}
   <label>${this.t("instructions")}<textarea name="instructions">${esc(data.instructions)}</textarea></label>
@@ -256,7 +260,7 @@ class ApplianceCard extends Localized {
   ${this.checkbox("notify",data.notify!==false)}
   <label>${this.t("warn_mode")}<select name="warn_mode">${option("ratio",this.t("by_ratio"))}${option("days",this.t("by_days"),data.warn_days==null?"":"days")}</select></label>
   ${this.field("warn_ratio",data.warn_ratio??90,"number","min=50 max=100 required")}
-  ${this.field("warn_days",data.warn_days??2,"number","min=0 max=3650")}
+  ${this.field("warn_days",data.warn_days??2,"number","min=0 max=1000000")}
   </div></details></fieldset>`;
  }
  bindFields(){
@@ -265,13 +269,13 @@ class ApplianceCard extends Localized {
    const input=picker.previousElementSibling;
    picker.hass=this._hass;picker.value=input.value;
    if(customElements.get("ha-icon-picker"))input.hidden=true;
-   picker.addEventListener("value-changed",e=>{input.value=e.detail.value||"mdi:wrench";this.preview(input)});
+   picker.addEventListener("value-changed",e=>{input.value=e.detail.value||"mdi:wrench";this.onInput(input)});
   }
-  for(const set of this.shadowRoot.querySelectorAll("[data-task]"))this.preview(set.querySelector("input"));
+  for(const set of this.shadowRoot.querySelectorAll("[data-task]"))this.taskPreview(set.querySelector("input"));
   const select=this.shadowRoot.querySelector("[name=entry]");
   if(select)this.changedField(select);
  }
- preview(el){
+ taskPreview(el){
   const set=el.closest("[data-task]");if(!set)return;
   const get=k=>set.querySelector(`[name="${k}"]`);
   set.querySelector("[data-symbol]").setAttribute("icon",get("icon").value);
@@ -348,11 +352,20 @@ class ApplianceCard extends Localized {
  setConfig(config){
   if(config.entities&&!Array.isArray(config.entities))throw new TypeError("entities");
   this._config={show_counter:true,show_progress:true,...config};
-  this.registry=null;this.filters={};this.panel=null;
+  this.registry=null;this.filters={};this.panel=null;this.tab="tasks";this.result=null;this.appliance=null;
   if(this._hass)this.hass=this._hass;
  }
  set hass(hass){
-  const old=this._hass;this._hass=hass;
+      const old = this._hass;
+      if (old && (old.user?.id !== hass.user?.id ||
+                  (old.user?.is_admin && !hass.user?.is_admin))) {
+        this.panel = null;
+        this.catalog = [];
+        this.result = this.documentData = this.previewRows = this.settingsEntry = null;
+        this.tab = "tasks";
+        this.message = this.query = "";
+      }
+this._hass=hass;
   this.localize(hass);
   if(this.registry!==hass.entities||!this.ids){
    this.registry=hass.entities;
@@ -370,14 +383,28 @@ class ApplianceCard extends Localized {
   const d=this._hass.devices?.[id];return d?.name_by_user||d?.name||"";
  }
  device(t){return this._hass.entities?.[t.entity_id]?.device_id}
+    isTask(state) {
+      const entry = this._hass.entities?.[state.entity_id];
+      if (entry?.platform && entry.platform !== PLATFORM) return false;
+      if (entry?.translation_key) return entry.translation_key === TASK_KEY;
+      return Boolean(state.attributes.task_ref) ||
+        (typeof state.attributes.task === "string" &&
+          typeof state.attributes.progress === "number");
+    }
  tasks(){
   const h=this._hass;
-  const ids=this._config.entities||(this.ids.length?this.ids:(this.related.length?this.related.filter(id=>h.states[id]?.attributes?.task_ref):sniffedTaskIds(h)));
-  return ids.map(id=>h.states[id]).filter(t=>t&&(!this._config.device||this.device(t)===this._config.device))
+  const ids=this._config.entities?.length?this._config.entities:(this.ids.length?this.ids:(this.related.length?this.related.filter(id=>h.states[id]?.attributes?.task_ref):sniffedTaskIds(h)));
+  return ids.map(id=>h.states[id]).filter(t=>t&&this.isTask(t)&&(!this._config.device||this.device(t)===this._config.device))
     .sort((a,b)=>(STATUS_ORDER[a.state]??9)-(STATUS_ORDER[b.state]??9)||(b.attributes.progress||0)-(a.attributes.progress||0));
  }
- rpc(op,data={}){return this._hass.callWS({type:"appliance_care/manage",op,data})}
- get admin(){return this._hass.user?.is_admin===true}
+    async rpc(op, data = {}) {
+      const userId = this._hass.user?.id;
+      if (!this.admin) throw Error();
+      const result = await this._hass.callWS({type:"appliance_care/manage",op,data});
+      if (!this.admin || this._hass.user?.id !== userId) throw Error();
+      return result;
+    }
+    get admin(){return this._hass.user?.is_admin===true}
  async refreshCatalog(){
    this.catalog=this.admin?await this.rpc("list"):[];
    return this.catalog.filter(a=>!this._config.device||this._config.device===a.device);
@@ -402,6 +429,9 @@ class ApplianceCard extends Localized {
    return this.t(n<0?"late":"remaining",{duration:this.unit(n,key.slice(0,-1))});
  }
  tone(t){return ({ok:"var(--success-color,#168456)",due_soon:"var(--warning-color,#bf7500)",overdue:"var(--error-color,#c34234)"})[t.state]||"var(--sub)"}
+    statusKey(t) {
+      return Object.hasOwn(STATUS_ORDER, t.state) ? t.state : "unavailable";
+    }
  row(t){
   const a=t.attributes,id=t.entity_id;
   const p=Math.min(100,Math.max(0,Number(a.progress)||0));
@@ -409,7 +439,7 @@ class ApplianceCard extends Localized {
   <div class="line">${icon(a.task_icon||"mdi:wrench-outline")}<div class="grow">
   <small>${esc([this.deviceName(this.device(t)),a.category].filter(Boolean).join(" · "))}</small>
   <h3>${button("info",esc(a.task||a.friendly_name||id),id,"plain")}</h3></div>
-  <span class="pill">${this.t(t.state)} · ${p}%</span></div>
+  <span class="pill">${this.t(this.statusKey(t))} · ${p}%</span></div>
   ${this._config.show_progress?`<div class="meter"><i style="width:${p}%"></i></div>`:""}
   <div class="line"><small>${esc(this.hint(t))}</small><small>${this.t("last")} · ${this.date(a.last_service)}</small></div>
   ${a.instructions?`<p>${esc(a.instructions)}</p>`:""}
@@ -438,12 +468,41 @@ class ApplianceCard extends Localized {
   ${this._config.device?"":select("device","appliance",tasks.map(t=>this.device(t)),d=>this.deviceName(d))}
   ${select("category","category",tasks.map(t=>t.attributes.category))}</div>`;
  }
- calendar(tasks){
-  const month=new Date();month.setDate(1);month.setMonth(month.getMonth()+this.month);
-  const fmt=new Intl.DateTimeFormat(this.locale,{month:"long",year:"numeric"});
-  const events=tasks.filter(t=>t.attributes.next_due&&fmt.format(new Date(t.attributes.next_due))===fmt.format(month)).sort((a,b)=>Date.parse(a.attributes.next_due)-Date.parse(b.attributes.next_due));
-  return `<header>${button("month","‹","-1")}${fmt.format(month)}${button("month","›","1")}</header>`+events.map(t=>`<article>${t.attributes.estimated?this.t("estimated")+" · ":""}${this.date(t.attributes.next_due)}<b>${esc(t.attributes.task)}</b>${esc(this.deviceName(this.device(t)))}</article>`).join("");
- }
+    calendar(tasks) {
+      const month = new Date(this.dateInput());
+      month.setUTCDate(1);
+      month.setUTCMonth(month.getUTCMonth() + this.month);
+      const fmt = new Intl.DateTimeFormat(this.locale, {
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+      const local = new Intl.DateTimeFormat(this.locale, {
+        month: "long",
+        year: "numeric",
+        timeZone: this._hass.config.time_zone,
+      });
+      const events = tasks
+        .filter(
+          (t) =>
+            t.attributes.next_due &&
+            local.format(new Date(t.attributes.next_due)) === fmt.format(month),
+        )
+        .sort(
+          (a, b) =>
+            Date.parse(a.attributes.next_due) -
+            Date.parse(b.attributes.next_due),
+        );
+      return (
+        `<header>${button("month", "‹" + `<span class="sr">${this.t("back")}</span>`, "-1")}${fmt.format(month)}${button("month", "›" + `<span class="sr">${this.t("next")}</span>`, "1")}</header>` +
+        events
+          .map(
+            (t) =>
+              `<article>${t.attributes.estimated ? this.t("estimated") + " · " : ""}${this.date(t.attributes.next_due)}<b>${esc(t.attributes.task)}</b>${esc(this.deviceName(this.device(t)))}</article>`,
+          )
+          .join("")
+      );
+    }
  async details(){
   const list=await this.refreshCatalog();
   const entry=list.find(a=>a.id===this.appliance)||list[0];
@@ -458,7 +517,7 @@ class ApplianceCard extends Localized {
   if(this.tab==="journal")return selector+`<div class="line"><input class="grow" data-view="query" type="search" value="${esc(this.query)}" placeholder="${this.t("search")}">${button("refresh",this.t("search"))}</div>`+
     r.rows.map(v=>`<article><header><b>${esc(v.task)}</b>${this.money(v.cost,v.currency)}</header><small>${this.date(v.date)} · ${this.unit(v.cycles,"cycle")} · ${this.unit(v.hours,"hour")}</small>${esc([v.part,v.note].filter(Boolean).join(" · "))}</article>`).join("")+
     `<footer>${this.offset?button("page",this.t("back"),"-30"):""}${r.total}${this.offset+30<r.total?button("page",this.t("next"),"30"):""}</footer>`;
-  const groups={};
+  const groups=Object.create(null);
   for(const row of r)for(const [k,v] of Object.entries(row.categories))groups[k]=(groups[k]||0)+v;
   return selector+`<div class="line">${[7,30,365].map(d=>button("period",this.unit(d,"day"),d,this.period===d?"active":"")).join("")}</div>`+["cycles","hours","services","overdue","cost"].map(k=>{
     const values=r.map(v=>v[k]),sum=values.reduce((a,b)=>a+b,0),max=Math.max(...values,1);
@@ -469,7 +528,7 @@ class ApplianceCard extends Localized {
  menu(){return this.admin?["settings","download","csv","import"].map(k=>button(k,this.t(k))).join(""):""}
  content(tasks){
   if(this.tab==="calendar")return this.calendar(tasks);
-  if(this.tab!=="tasks")return this.detailsView();
+  if(this.tab!=="tasks"&&this.admin)return this.detailsView();
   const rows=this.selected(tasks);this.visibleCount=rows.length;
   return this.controls(tasks)+(rows.map(t=>this.row(t)).join("")||`<p class="muted">${this.t("empty")}</p>`)+this.footer(tasks)+`<div class="actions">${this.menu()}</div>`;
  }
@@ -491,24 +550,32 @@ class ApplianceCard extends Localized {
   this.bindFields?.();
  }
  onInput(el){
+  const draft=el.closest("[data-task]");if(draft)draft.dataset.modified="1";
   if(el.dataset.filter==="search"){
    this.filters.search=el.value;const pos=el.selectionStart;this._render();
    const input=this.shadowRoot.querySelector('[data-filter=search]');input.focus();input.setSelectionRange(pos,pos);
   }
-  if(el.dataset.view==="query")this.query=el.value;
-  this.preview?.(el);
+  if(el.dataset.view==="query"){this.query=el.value;this.offset=0;}
+  this.taskPreview?.(el);
  }
  onChange(el){
   if(el.name==="settingsDevice")return this.run(()=>this.taskAction("settings",el.value));
   if(el.dataset.filter&&el.dataset.filter!=="search"){this.filters[el.dataset.filter]=el.value;this._render()}
   if(el.dataset.view==="appliance"){this.appliance=el.value;this.offset=0;this.run(()=>this.details())}
-  if(el.type==="file"&&el.files[0])this.run(async()=>{
-   this.documentData=JSON.parse(await el.files[0].text());
-   this.previewRows=await this.rpc("preview",{document:this.documentData,group:this.t("general")});
-   this._render();
-  });
+      if (el.type === "file" && el.files[0])
+        return this.run(() => this.previewImport(el.files[0]));
   this.changedField?.(el);
  }
+    async previewImport(file) {
+      this.documentData = null;
+      this.previewRows = null;
+      this._render();
+      const document = JSON.parse(await file.text());
+      const rows = await this.rpc("preview", { document, group: this.t("general") });
+      this.documentData = document;
+      this.previewRows = rows;
+      this._render();
+    }
  async run(fn){
   if(this.busy)return;this.busy=true;this.message="";
   const status=this.shadowRoot.querySelector('[role=status]');status.textContent=this.t("loading");
@@ -545,7 +612,7 @@ class ApplianceCard extends Localized {
    case "restore":{
     const selected=[...this.shadowRoot.querySelectorAll("[data-index]:checked")].map(e=>this.previewRows[e.dataset.index].name);
     if(!selected.length)throw Error();
-    await this.rpc("restore",{selected,document:this.documentData,group:this.t("general")});return this.close(true);
+    const restored = await this.rpc("restore",{selected,document:this.documentData,group:this.t("general")});if(restored!==selected.length)throw Error();return this.close(true);
    }
    default:return this.extra?.(action,id);
   }
@@ -571,3 +638,15 @@ if(!customElements.get(CARD_TAG))customElements.define(CARD_TAG,ApplianceCard);
 if(!customElements.get(EDITOR_TAG))customElements.define(EDITOR_TAG,Editor);
 window.customCards=window.customCards||[];
 if(!window.customCards.some(card=>card.type===CARD_TAG))window.customCards.push({type:CARD_TAG,name:"Appliance Care",preview:true,documentationURL:"https://github.com/Rayman223/ha-maintenance-tracker"});
+}
+if (typeof document === "undefined" || customElements.get("home-assistant"))
+  registerCards();
+else {
+  const started = Date.now();
+  const wait = () => {
+    if (customElements.get("home-assistant") || Date.now() - started > 10000)
+      registerCards();
+    else setTimeout(wait, 30);
+  };
+  wait();
+}
