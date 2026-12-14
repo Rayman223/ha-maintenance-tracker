@@ -86,6 +86,25 @@ async def test_third_party_preview(hass, manual_entry, setup_integration):
     assert result == [{"name": "General", "count": 1, "duplicate": False}]
 
 
+async def test_batch(hass, manual_entry, setup_integration):
+    """Add two presets to the same entry and retain the original one."""
+    await setup_integration(manual_entry)
+    await query(
+        hass,
+        "batch",
+        {
+            "entry_id": manual_entry.entry_id,
+            "tasks": [
+                {"name": "Filter", "limit_days": 12},
+                {"name": "Filter", "limit_hours": 10},
+            ],
+        },
+    )
+    await hass.async_block_till_done()
+    assert len(manual_entry.runtime_data.data.tasks) == 3
+    assert len({t.unique_id for t in manual_entry.subentries.values()}) == 3
+
+
 async def test_restore_keeps_available_ref(hass, manual_entry, setup_integration):
     """Restoring a renamed task retains its original automation handle."""
     await setup_integration(manual_entry)

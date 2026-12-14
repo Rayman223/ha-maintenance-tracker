@@ -76,7 +76,14 @@ async def _async_reload_entry(
     hass: HomeAssistant, entry: MaintenanceConfigEntry
 ) -> None:
     """Reload the appliance after a configuration change."""
-    await hass.config_entries.async_reload(entry.entry_id)
+    coordinator = getattr(entry, "runtime_data", None)
+    if coordinator is None or getattr(coordinator, "reloading", False):
+        return
+    coordinator.reloading = True
+    try:
+        await hass.config_entries.async_reload(entry.entry_id)
+    finally:
+        coordinator.reloading = False
 
 
 async def _async_register_frontend(hass: HomeAssistant) -> None:
