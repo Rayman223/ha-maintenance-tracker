@@ -12,3 +12,13 @@ test("global counter is never inferred from the most urgent appliance",()=>{
   assert.equal(card._deviceId([{entity_id:"a"},{entity_id:"b"}]),null);
   assert.equal(card._deviceId([{entity_id:"a"}]),"A");
 });
+test("localization follows runtime language and falls back by key",async()=>{
+  context.fetch=async url=>({ok:true,json:async()=>url.includes("/es.")?{tasks:"Tareas"}:{tasks:"Tasks",name:"Name"}});
+  const card=new Card();
+  card._render=()=>{};
+  await card.localize({language:"es-MX"});
+  assert.equal(card.t("tasks"),"Tareas");
+  assert.equal(card.t("name"),"Name");
+  await card.localize({language:"zz"});
+  assert.equal(card.t("tasks"),"Tasks");
+});

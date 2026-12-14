@@ -101,7 +101,12 @@ async def _async_register_frontend(hass: HomeAssistant) -> None:
 
     try:
         await hass.http.async_register_static_paths(
-            [StaticPathConfig(CARD_URL, str(card_path))]
+            [
+                StaticPathConfig(CARD_URL, str(card_path)),
+                StaticPathConfig(
+                    f"/{DOMAIN}/translations", str(card_path.parent / "translations")
+                ),
+            ]
         )
         # The version query string busts the browser cache on upgrades.
         add_extra_js_url(hass, f"{CARD_URL}?v={integration.version}")
