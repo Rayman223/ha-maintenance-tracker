@@ -33,6 +33,13 @@ test("locally filters user text without treating it as markup",()=>{
  assert.ok(card.row(task).includes("&lt;img&gt;"));
  assert.equal(card.hint(task),"Encore 2 jours");
 });
+test("compact tiles escape names and preserve the chosen item count",()=>{
+ const c=new Card();c.setConfig({mode:"compact",count:1});
+ c.locale="en"; c._strings={};
+ const t={entity_id:"sensor.x",state:"ok",attributes:{task:"<tag>",progress:40}};
+ assert.equal(c.visible([t,t]).length,1);
+ assert.ok(c.mini(t).includes("&lt;tag&gt;"));
+});
 
 
 test("calendar uses the configured timezone at month boundaries", () => {

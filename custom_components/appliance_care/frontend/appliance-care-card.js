@@ -96,6 +96,15 @@ const download = (name,content,type) => {
 };
 const csvCell=value=>'"'+String(value??"").replace(/^[\s]*[=+@-]/,m=>"'"+m).replaceAll('"','""')+'"';
 const css=`
+ .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:10px}
+ .tile{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;border-radius:16px;padding:12px;overflow-wrap:anywhere;min-width:0}
+ .tile>*{max-width:100%}.tile .meter{width:100%}
+ .tile.badge{flex-direction:row;gap:6px;padding:3px 8px;border-radius:30px}
+ .tile .plain{color:var(--tone);text-align:center;min-width:36px}
+ .dial{display:inline-grid;place-items:center;width:58px;aspect-ratio:1;border-radius:100%;background:conic-gradient(var(--tone) var(--pct),var(--line) 0)}
+ .dial>span{display:grid;place-items:center;background:var(--face);width:calc(100% - 9px);aspect-ratio:1;border-radius:50%}
+ .badge .dial{width:38px}.badge .dial>span{width:calc(100% - 6px)}
+ .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
  :host{display:block;--accent:var(--primary-color,#00796b);--ink:var(--primary-text-color,#20292b);--line:var(--divider-color,#dce1e0);--sub:var(--secondary-text-color,#627173);--paper:var(--card-background-color,#fff);--soft:color-mix(in srgb,var(--accent) 7%,var(--paper))}
  *{box-sizing:border-box}
  ha-card{display:block;padding:18px;color:var(--ink);font:inherit;container-type:inline-size}
@@ -137,7 +146,32 @@ const css=`
  @container (max-width:350px){.summary{padding:5px}nav button{font-size:.8em}button{padding:8px}.actions{justify-content:start}}
 `;
 
+const defaults={mode:"manager",count:8,show_counter:true,show_progress:true,show_name:true,show_age:true,show_summary:true,tile_background:true,circular:true};
 class ApplianceCard extends Localized {
+ get mode(){return this._config.mode||"manager"}
+ dial(t){
+  const n=Math.max(0,Math.min(100,Number(t.attributes.progress)||0));
+  return `<span class="dial" style="--pct:${n}%;--face:${this._config.dial_background?"var(--soft)":"var(--paper)"}" role="img" aria-label="${n}%"><span>${icon(t.attributes.task_icon||"mdi:wrench")}</span></span>`;
+ }
+ mini(t){
+   const c=this._config,a=t.attributes,id=t.entity_id,badge=this.mode==="badge";
+   const n=Math.round(a.progress||0);
+   const usage=["cycles","hours","days"].filter(k=>a[k+"_limit"]).map(k=>this.unit(a[k+"_since_service"]||0,k.slice(0,-1))+" / "+a[k+"_limit"]).join(" · ");
+   const label=a.task||a.friendly_name||id;
+   const title=esc(label+" · "+this.hint(t));
+   const symbol=c.circular&&c.show_progress?this.dial(t):icon(a.task_icon||"mdi:wrench");
+   const controls=isUnavailable(t)?"":button("done",icon("mdi:check")+`<span class="sr">${this.t("done")} ${esc(label)}</span>`,id,"plain");
+   return `<div class="tile ${badge?"badge":""}" style="--tone:${this.tone(t)};background:${c.tile_background?"var(--soft)":"transparent"}">
+   <button class="plain" type="button" title="${title}" aria-label="${title}" data-action="info" data-id="${esc(id)}">${symbol}</button>
+   ${c.show_progress?`<b style="color:var(--tone)">${isUnavailable(t)?this.t("unavailable"):n+"%"}</b>`:""}
+   ${!c.circular&&c.show_progress?`<div class="meter"><i style="width:${n}%"></i></div>`:""}
+   ${!badge&&c.show_name?`<strong>${esc(label)}</strong>`:""}
+   ${!badge&&c.show_age?`<small>${esc(usage)}</small>`:""}
+   ${!badge&&c.show_summary?`<small>${esc(this.hint(t))}</small>`:""}
+   ${!badge&&c.show_notes?`<small>${esc(a.instructions)}</small>`:""}
+   ${!badge&&c.show_urgency?`<span class="pill">${this.t(this.statusKey(t))}</span>`:""}${controls}</div>`;
+ }
+ visible(tasks){return tasks.slice(0,this._config.count)}
  serviceDialog(id){
   const task=this._hass.states[id];
   this.panel=()=>`<form data-kind="done" data-id="${esc(id)}"><h3>${esc(task.attributes.task)}</h3>
@@ -351,7 +385,7 @@ class ApplianceCard extends Localized {
  getCardSize(){return 3+(this.visibleCount||1)}
  setConfig(config){
   if(config.entities&&!Array.isArray(config.entities))throw new TypeError("entities");
-  this._config={show_counter:true,show_progress:true,...config};
+  this._config={...defaults,...config};
   this.registry=null;this.filters={};this.panel=null;this.tab="tasks";this.result=null;this.appliance=null;
   if(this._hass)this.hass=this._hass;
  }
@@ -436,11 +470,11 @@ this._hass=hass;
   const a=t.attributes,id=t.entity_id;
   const p=Math.min(100,Math.max(0,Number(a.progress)||0));
   return `<article style="--tone:${this.tone(t)}">
-  <div class="line">${icon(a.task_icon||"mdi:wrench-outline")}<div class="grow">
+  <div class="line">${this._config.circular&&this._config.show_progress?this.dial(t):icon(a.task_icon||"mdi:wrench-outline")}<div class="grow">
   <small>${esc([this.deviceName(this.device(t)),a.category].filter(Boolean).join(" · "))}</small>
   <h3>${button("info",esc(a.task||a.friendly_name||id),id,"plain")}</h3></div>
   <span class="pill">${this.t(this.statusKey(t))} · ${p}%</span></div>
-  ${this._config.show_progress?`<div class="meter"><i style="width:${p}%"></i></div>`:""}
+  ${this._config.show_progress&&!this._config.circular?`<div class="meter"><i style="width:${p}%"></i></div>`:""}
   <div class="line"><small>${esc(this.hint(t))}</small><small>${this.t("last")} · ${this.date(a.last_service)}</small></div>
   ${a.instructions?`<p>${esc(a.instructions)}</p>`:""}
   <div class="actions">${this.actions(t)}</div></article>`;
@@ -534,6 +568,8 @@ this._hass=hass;
  }
  _render(){
   if(!this._hass||!this._strings.tasks)return;
+  if(/^#[0-9a-f]{6}$/i.test(this._config.accent))this.style.setProperty("--accent",this._config.accent);
+  else this.style.removeProperty("--accent");
   if(!this.shadowRoot){
    const root=this.attachShadow({mode:"open"});
    root.addEventListener("click",event=>{
@@ -547,6 +583,12 @@ this._hass=hass;
   }
   const tasks=this.tasks(),root=this.shadowRoot;
   root.innerHTML=`<style>${css}</style><ha-card><div class="stack"><header><h2>${esc(this._config.title??(this.deviceName(this._deviceId(tasks))||this.t("tasks")))}</h2>${this.headerAction?.()||""}</header><div role="status" class="message">${esc(this.message)}</div>${this.panel?this.panel():this.navigation()+this.content(tasks)}</div></ha-card>`;
+  if(!this.panel&&this.mode!=="manager"){
+   const visible=this.visible(tasks);
+   this.visibleCount=visible.length;
+   this.hidden=!visible.length&&!this.preview;
+   root.innerHTML=`<style>${css}</style><ha-card><div role="status" class="message">${esc(this.message)}</div><div class="${this.mode==="badge"?"line":"tiles"}">${visible.map(t=>this.mini(t)).join("")||this.t("empty")}</div></ha-card>`;
+  }else this.hidden=false;
   this.bindFields?.();
  }
  onInput(el){
@@ -630,8 +672,11 @@ class Editor extends Localized {
    this.append(this.form);
   }
   this.form.computeLabel=field=>this.t(field.name==="device"?"appliance":field.name);
-  this.form.hass=this._hass;this.form.data=this.config;
-  this.form.schema=[{name:"title",selector:{text:{}}},{name:"device",selector:{device:{integration:PLATFORM}}},...["show_progress","show_counter"].map(name=>({name,selector:{boolean:{}}}))];
+  this.form.hass=this._hass;this.form.data={...defaults,...this.config};
+  this.form.schema=[{name:"title",selector:{text:{}}},{name:"device",selector:{device:{integration:PLATFORM}}},{name:"mode",selector:{select:{options:["manager","compact","badge"].map(value=>({value,label:this.t(value)}))}}},
+  {name:"count",selector:{number:{min:1,max:8,step:1}}},
+  {name:"accent",selector:{text:{}}},
+  ...["show_progress","show_counter","circular","show_name","show_age","show_summary","show_notes","show_urgency","tile_background","dial_background"].map(name=>({name,selector:{boolean:{}}}))];
  }
 }
 if(!customElements.get(CARD_TAG))customElements.define(CARD_TAG,ApplianceCard);
