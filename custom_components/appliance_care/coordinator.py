@@ -297,6 +297,20 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             },
         )
 
+    async def async_restore(self, appliance, tasks, options):
+        """Apply a validated snapshot to a newly created entry only."""
+        self._state.appliance = appliance
+        self.reminders.update(options)
+        for key, task in zip(self.config_entry.subentries, tasks, strict=True):
+            self._async_dismiss_notification(key)
+            if task is None:
+                task = self._state.tasks[key]
+                task.baseline_cycles = appliance.cycles
+                task.baseline_runtime = appliance.runtime
+            self._state.tasks[key] = task
+        await self._async_save(immediate=True)
+        await self.async_refresh()
+
     async def async_settings(self, options):
         """Apply and persist notification preferences."""
         self.reminders.update(options)

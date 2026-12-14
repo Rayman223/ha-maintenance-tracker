@@ -1,0 +1,119 @@
+"""Portable snapshots and conversion of calendar-only registries."""
+
+from datetime import date, datetime
+from math import isfinite
+
+import voluptuous as vol
+from homeassistant.util import dt as dt_util
+
+from .models import ApplianceState, TaskState
+
+
+def snapshot(entries):
+    """Export data without notification tokens or in-flight callbacks."""
+    result = []
+    for entry in entries:
+        c = entry.runtime_data
+        config = {**entry.data, **entry.options}
+        config["name"] = entry.title
+        tasks = []
+        for key, t in entry.subentries.items():
+            state = c.data.tasks[key].as_dict()
+            state.pop("token")
+            tasks.append(
+                {
+                    "ref": t.unique_id,
+                    "name": t.title,
+                    "config": dict(t.data),
+                    "state": state,
+                }
+            )
+        result.append(
+            {
+                "name": entry.title,
+                "config": config,
+                "settings": c.reminders,
+                "tasks": tasks,
+                "state": c.data.appliance.as_dict(),
+            }
+        )
+    return {"version": 1, "format": "appliance_care", "appliances": result}
+
+
+def unpack(document, group):
+    """Recognize only supported formats, never a full HA backup."""
+    if document.get("format") == "appliance_care" and document.get("version") == 1:
+        return document["appliances"]
+    registry = document.get("data", document)
+    if not isinstance(registry, dict) or not isinstance(registry.get("trackers"), list):
+        raise ValueError
+    tasks = []
+    for item in registry["trackers"]:
+        config = {
+            "name": item["title"],
+            "limit_days": item["lifespan_days"],
+            "initial_date": item["last_done"],
+            "category": item.get("category", ""),
+            "icon": item.get("icon") or "mdi:wrench",
+            "instructions": item.get("notes", ""),
+        }
+        tasks.append({"name": config["name"], "config": config})
+    return [{"name": group, "config": {"name": group}, "tasks": tasks}]
+
+
+def positive(number):
+    """Require a finite, non-negative quantity."""
+    if not isinstance(number, (int, float)) or not isfinite(number) or number < 0:
+        raise ValueError
+    return number
+
+
+def timestamp(value):
+    """Normalize imported timestamps for local calendar calculations."""
+    return dt_util.as_utc(datetime.fromisoformat(value)).isoformat()
+
+
+RECORD = vol.Schema(
+    {
+        "date": timestamp,
+        "cost": positive,
+        "currency": str,
+        "note": vol.Any(None, str),
+        "part": vol.Any(None, str),
+        "hours": positive,
+        "cycles": positive,
+        "overdue": bool,
+    },
+    required=True,
+)
+
+
+def parse_state(item):
+    """Validate all records before creating the first appliance."""
+    state = ApplianceState.from_dict(item.get("state", {}))
+    positive(state.runtime)
+    positive(state.cycles)
+    date.fromisoformat(state.tracking_since)
+    for day, values in state.daily.items():
+        date.fromisoformat(day)
+        cycles, seconds = values
+        positive(cycles)
+        positive(seconds)
+    state.active_since = state.last_tick = None
+    state.cycle_runtime = 0
+    tasks = []
+    for task in item["tasks"]:
+        raw = task.get("state")
+        if not raw:
+            tasks.append(None)
+            continue
+        saved = TaskState.from_dict(raw)
+        saved.token = ""
+        positive(saved.baseline_cycles)
+        positive(saved.baseline_runtime)
+        positive(saved.service_count)
+        if saved.last_service is None or saved.last_service > dt_util.utcnow():
+            raise ValueError
+        saved.history = [RECORD(row) for row in saved.history]
+        tasks.append(saved)
+    return state, tasks

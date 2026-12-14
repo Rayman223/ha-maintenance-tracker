@@ -17,6 +17,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
+from . import transfer
 from .const import DOMAIN
 
 
@@ -214,6 +215,34 @@ async def manage(hass, action, data):
 
 async def query(hass, op, data):
     """Serve the admin dashboard."""
+    if op == "export":
+        return transfer.snapshot(entries(hass))
+    if op in ("preview", "restore"):
+        items = transfer.unpack(data["document"], TEXT(data.get("group", "General")))
+        known = {e.title.casefold() for e in hass.config_entries.async_entries(DOMAIN)}
+        prepared = []
+        preview = []
+        for item in items:
+            config = APPLIANCE({**item["config"], "name": item["name"]})
+            name = config["name"].casefold()
+            duplicate = name in known
+            known.add(name)
+            tasks = [validate_task(t["config"]) for t in item["tasks"]]
+            state, saved = transfer.parse_state(item)
+            options = SETTINGS(item.get("settings", {}))
+            preview.append(
+                {"name": config["name"], "count": len(tasks), "duplicate": duplicate}
+            )
+            if not duplicate and config["name"] in data.get("selected", []):
+                prepared.append((config, tasks, state, saved, options))
+        if op == "preview":
+            return preview
+        for config, tasks, state, saved, options in prepared:
+            entry = await create_appliance(hass, config, tasks)
+            if entry.state != ConfigEntryState.LOADED:
+                raise invalid()
+            await entry.runtime_data.async_restore(state, saved, options)
+        return len(prepared)
     if op == "list":
         return [describe(hass, e) for e in entries(hass)]
     if op == "create":
@@ -251,6 +280,7 @@ async def dashboard(hass, connection, msg):
     try:
         result = await query(hass, msg["op"], msg["data"])
     except (
+        AttributeError,
         ValueError,
         TypeError,
         KeyError,
