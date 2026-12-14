@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from custom_components.maintenance_tracker.const import (
+from custom_components.appliance_care.const import (
     CONF_LIMIT_CYCLES,
     CONF_LIMIT_DAYS,
     CONF_LIMIT_HOURS,
@@ -15,7 +15,7 @@ from custom_components.maintenance_tracker.const import (
     STATUS_OK,
     STATUS_OVERDUE,
 )
-from custom_components.maintenance_tracker.models import (
+from custom_components.appliance_care.models import (
     ApplianceState,
     TaskLimits,
     TaskState,

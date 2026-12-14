@@ -1,4 +1,4 @@
-"""Shared fixtures for the Maintenance Tracker tests."""
+"""Shared fixtures for the Appliance Care tests."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable, Generator
 from typing import Any
 
 import pytest
-from custom_components.maintenance_tracker.const import (
+from custom_components.appliance_care.const import (
     CONF_DETECTION_MODE,
     CONF_IDLE_DEBOUNCE,
     CONF_LIMIT_CYCLES,

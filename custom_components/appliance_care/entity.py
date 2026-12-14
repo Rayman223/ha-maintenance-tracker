@@ -1,4 +1,4 @@
-"""Base entities for Maintenance Tracker."""
+"""Base entities for Appliance Care."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ class MaintenanceEntity(CoordinatorEntity[MaintenanceCoordinator]):
             config_subentry_id=None,
             identifiers={(DOMAIN, entry.entry_id)},
             name=entry.title,
-            manufacturer="Maintenance Tracker",
+            manufacturer="Appliance Care",
             model="Appliance",
             entry_type=dr.DeviceEntryType.SERVICE,
         )

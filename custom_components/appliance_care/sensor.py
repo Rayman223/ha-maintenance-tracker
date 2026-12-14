@@ -1,4 +1,4 @@
-"""Sensor platform for Maintenance Tracker."""
+"""Sensor platform for Appliance Care."""
 
 from __future__ import annotations
 

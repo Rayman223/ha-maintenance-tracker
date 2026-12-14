@@ -1,4 +1,4 @@
-"""Button platform for Maintenance Tracker."""
+"""Button platform for Appliance Care."""
 
 from __future__ import annotations
 

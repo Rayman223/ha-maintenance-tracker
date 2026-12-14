@@ -20,7 +20,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
-BRAND_DIR = ROOT / "custom_components" / "maintenance_tracker" / "brand"
+BRAND_DIR = ROOT / "custom_components" / "appliance_care" / "brand"
 
 #: Home Assistant blue, the warning amber the card uses, and white.
 BACKGROUND = (3, 169, 244, 255)

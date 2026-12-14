@@ -48,7 +48,7 @@ jobs:
       - name: Syntax check
         run: >-
           node --check
-          custom_components/maintenance_tracker/frontend/maintenance-tracker-card.js
+          custom_components/appliance_care/frontend/appliance-care-card.js
 
       - name: Card behavior
         run: node --test tests/*.mjs

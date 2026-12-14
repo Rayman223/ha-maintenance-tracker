@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 
-from custom_components.maintenance_tracker.const import (
+from custom_components.appliance_care.const import (
     CONF_DETECTION_MODE,
     CONF_IDLE_DEBOUNCE,
     CONF_LIMIT_CYCLES,

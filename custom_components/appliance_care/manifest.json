@@ -1,6 +1,6 @@
 {
-  "domain": "maintenance_tracker",
-  "name": "Maintenance Tracker",
+  "domain": "appliance_care",
+  "name": "Appliance Care",
   "after_dependencies": ["frontend"],
   "codeowners": ["@rayman223"],
   "config_flow": true,

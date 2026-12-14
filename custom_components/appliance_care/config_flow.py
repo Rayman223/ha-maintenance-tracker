@@ -1,4 +1,4 @@
-"""Config and subentry flows for Maintenance Tracker."""
+"""Config and subentry flows for Appliance Care."""
 
 from __future__ import annotations
 

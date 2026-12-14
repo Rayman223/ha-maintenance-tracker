@@ -1,17 +1,17 @@
 /**
- * Maintenance Tracker card.
+ * Appliance Care card.
  *
- * Shipped and registered by the `maintenance_tracker` integration, so there is
+ * Shipped and registered by the `appliance_care` integration, so there is
  * no Lovelace resource to add by hand. Written as a plain custom element on
  * purpose: no build step, no bundled dependencies, and the file you read is the
  * file Home Assistant serves.
  */
 
-const CARD_TAG = "maintenance-tracker-card";
-const EDITOR_TAG = "maintenance-tracker-card-editor";
+const CARD_TAG = "appliance-care-card";
+const EDITOR_TAG = "appliance-care-card-editor";
 const VERSION = "0.1.1";
 
-const PLATFORM = "maintenance_tracker";
+const PLATFORM = "appliance_care";
 const TASK_KEY = "task_status";
 const COUNTER_KEY = "cycles";
 
@@ -387,7 +387,7 @@ class MaintenanceTrackerCard extends HTMLElement {
     this._counterButton.disabled = isUnavailable(counter);
     this._counterButton.onclick = () =>
       this._hass.callService(
-        "maintenance_tracker",
+        "appliance_care",
         "add_cycles",
         { count: 1 },
         { entity_id: counter.entity_id },
@@ -402,7 +402,7 @@ class MaintenanceTrackerCard extends HTMLElement {
   /* -------------------------------------------------------------- actions */
 
   _markServiced(entityId) {
-    this._hass.callService("maintenance_tracker", "mark_serviced", {}, {
+    this._hass.callService("appliance_care", "mark_serviced", {}, {
       entity_id: entityId,
     });
   }
@@ -550,7 +550,7 @@ class MaintenanceTrackerCardEditor extends HTMLElement {
       { name: "title", selector: { text: {} } },
       {
         name: "device",
-        selector: { device: { integration: "maintenance_tracker" } },
+        selector: { device: { integration: "appliance_care" } },
       },
       { name: "show_progress", selector: { boolean: {} } },
       { name: "show_counter", selector: { boolean: {} } },
@@ -569,7 +569,7 @@ window.customCards = window.customCards || [];
 if (!window.customCards.some((card) => card.type === CARD_TAG)) {
   window.customCards.push({
     type: CARD_TAG,
-    name: "Maintenance Tracker",
+    name: "Appliance Care",
     description: "Maintenance tasks of an appliance, with progress and a reset button.",
     preview: true,
     documentationURL: "https://github.com/rayman223/ha-maintenance-tracker",
@@ -577,7 +577,7 @@ if (!window.customCards.some((card) => card.type === CARD_TAG)) {
 }
 
 console.info(
-  `%c MAINTENANCE-TRACKER-CARD %c ${VERSION} `,
+  `%c APPLIANCE-CARE-CARD %c ${VERSION} `,
   "color:#fff;background:#03a9f4;font-weight:700",
   "color:#03a9f4;background:#fff;font-weight:700",
 );

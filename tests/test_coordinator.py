@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 
 import pytest
-from custom_components.maintenance_tracker.const import (
+from custom_components.appliance_care.const import (
     EVENT_CYCLE_COMPLETED,
     EVENT_MAINTENANCE_COMPLETED,
     EVENT_MAINTENANCE_DUE,
