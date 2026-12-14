@@ -1,10 +1,10 @@
 # Appliance Care pour Home Assistant
 
-[English](README.md) · [Migration](MIGRATION.md) · [Traductions](CONTRIBUTING.md)
+[English](README.md) · [Sauvegardes et imports](#sauvegardes-et-imports) · [Traductions](CONTRIBUTING.md)
 
 Suivez les entretiens de la maison selon le nombre de cycles, le temps de fonctionnement ou une date. Vous pouvez combiner ces trois critères. Le premier seuil atteint déclenche l’entretien.
 
-> **Vous utilisez déjà Maintenance Tracker ?** Lisez le [guide de migration](MIGRATION.md) avant de mettre à jour. Le domaine de cette version est `appliance_care`.
+> **Bêta 0.1.0** · Utilisez une installation neuve d’Appliance Care pour vos essais.
 
 ## Installation
 
@@ -31,7 +31,16 @@ Choisissez plusieurs **Entretiens suggérés** ou saisissez un nom. Pour nettoye
 - **Notifications** permet de choisir les préalertes, l’heure locale, les notifications persistantes et les téléphones. Le report décale le rappel au lendemain à 9 h.
 - **Calendrier** distingue les dates prévues des estimations. Les prévisions d’usage nécessitent au moins sept jours de suivi. Une entité calendrier est également disponible par appareil.
 - **Historique** permet de rechercher une intervention. **Statistiques** regroupe les cycles, les heures, les interventions et les dépenses sur 7, 30 ou 365 jours. Seuls les montants dans la devise actuelle de Home Assistant sont additionnés.
-- **Sauvegarde JSON** exporte tous les appareils chargés. **Importer** permet de prévisualiser puis de choisir les appareils à restaurer. Les noms déjà présents sont ignorés. **Exporter en CSV** fournit le journal pour un tableur.
+
+## Sauvegardes et imports
+
+**Sauvegarde JSON** exporte tous les appareils chargés. **Importer** permet de prévisualiser puis de choisir les appareils à restaurer. Les noms déjà présents sont ignorés. **Exporter en CSV** fournit le journal pour un tableur.
+
+Les identifiants des tâches sont conservés lorsqu’ils sont disponibles. En cas de conflit, vérifiez le nouvel identifiant dans **Autres actions**. Les cycles en cours et les anciens boutons de notification sont ignorés.
+
+Vous pouvez aussi importer le registre JSON de Maintenance Tracker de thanhn062. La liste `trackers`, à la racine ou sous `data`, doit contenir `title`, `lifespan_days` et `last_done` pour chaque tâche. La carte reprend aussi la catégorie, l’icône et les notes. Ces tâches calendaires rejoignent le groupe **Général** sans compteur d’usage. Pour cet import, laissez ce nom disponible lors de la création du premier appareil.
+
+Gardez les exports privés. Ne chargez jamais une sauvegarde complète de Home Assistant ou le fichier `core.config_entries` dans la carte.
 
 ## Affichage
 

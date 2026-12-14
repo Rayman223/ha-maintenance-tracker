@@ -9,7 +9,7 @@
 
 const CARD_TAG = "appliance-care-card";
 const EDITOR_TAG = "appliance-care-card-editor";
-const VERSION = "0.1.1";
+const VERSION = "0.1.0";
 
 const PLATFORM = "appliance_care";
 const TASK_KEY = "task_status";

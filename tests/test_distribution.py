@@ -1,4 +1,4 @@
-"""Check the HACS payload, migration data and browser cache version."""
+"""Check the HACS payload and browser cache version."""
 
 import json
 import re
@@ -6,9 +6,7 @@ import tomllib
 from pathlib import Path
 
 from custom_components.appliance_care.const import DOMAIN
-from custom_components.appliance_care.transfer import parse_state
 from PIL import Image
-from scripts.export_legacy import convert
 
 
 def test_distribution():
@@ -35,38 +33,3 @@ def test_distribution():
             r"!\[.*?\]\((docs/images/[^)]+)\)", Path(doc).read_text()
         ):
             assert Path(image).is_file()
-
-
-def test_convert_old_store(tmp_path):
-    """Preserve old service baselines and skip unrelated entries."""
-    task = {
-        "title": "Filter",
-        "subentry_id": "T",
-        "subentry_type": "task",
-        "data": {"name": "Filter", "limit_cycles": 30},
-    }
-    old = {
-        "domain": "maintenance_tracker",
-        "entry_id": "A",
-        "title": "Washer",
-        "data": {"name": "Washer", "detection_mode": "none"},
-        "subentries": [task],
-    }
-    data = {"entries": [old, {"domain": "other", "data": {"secret": "private"}}]}
-    state = {
-        "appliance": {"cycles": 37},
-        "tasks": {
-            "T": {
-                "baseline_cycles": 12,
-                "last_service": "2025-02-01T00:00:00+00:00",
-                "last_note": "cleaned",
-            }
-        },
-    }
-    (tmp_path / "core.config_entries").write_text(json.dumps({"data": data}))
-    (tmp_path / "maintenance_tracker.A").write_text(json.dumps({"data": state}))
-    result = convert(tmp_path)
-    assert "private" not in json.dumps(result)
-    appliance, tasks = parse_state(result["appliances"][0])
-    assert appliance.cycles - tasks[0].baseline_cycles == 25
-    assert tasks[0].last_note == "cleaned"

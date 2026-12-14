@@ -1,6 +1,6 @@
 # Appliance Care for Home Assistant
 
-[Français](README.fr.md) · [Migration guide](MIGRATION.md) · [Contributing](CONTRIBUTING.md)
+[Français](README.fr.md) · [Backups and imports](#backups-and-imports) · [Contributing](CONTRIBUTING.md)
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 [![Validate](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/validate.yml/badge.svg)](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/validate.yml)
@@ -14,7 +14,7 @@ problem.
 > Clean the washing machine drum every 30 cycles, descale it every 6 months,
 > replace the filter every 100 cycles. One appliance, three tasks, one card.
 
-> **Upgrading from Maintenance Tracker?** Back up your installation and follow the [migration guide](MIGRATION.md) before updating. This release changes the integration domain to `appliance_care`.
+> **Beta 0.1.0** · Use a fresh installation of Appliance Care for testing.
 
 | Compact view | Dark theme |
 | --- | --- |
@@ -168,6 +168,23 @@ Select a task name or tile icon for entity details. Confirm completion with the
 date, note, part and cost. Backdating changes the recorded date and uses current
 meter readings. A common cycle counter appears only for one device or an
 explicitly configured counter.
+
+## Backups and imports
+
+Administrators can export a JSON backup from the manager. To restore it, choose
+**Import**, preview the file and select the appliances to create. Existing names
+are skipped. A task keeps its automation reference when available. Check the
+task menu for any new references. Running cycles and old notification buttons
+are discarded. CSV files are for spreadsheets only.
+
+You can also import the calendar registry from thanhn062’s Maintenance Tracker.
+The importer reads a `trackers` list at the top level or under `data`. Each item
+needs `title`, `lifespan_days` and `last_done`. It also accepts category, icon and
+notes. These tasks go into the general group with no usage counters. Choose a
+different name for your first appliance to keep that group available.
+
+Keep exported files private. Never upload full Home Assistant backups or
+`core.config_entries` through the card.
 
 ## Services
 

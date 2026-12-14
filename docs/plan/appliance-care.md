@@ -13,7 +13,7 @@ Les branches sont cumulatives et ciblent `main`. Pour intégrer l’ensemble en 
 | [#16](https://github.com/Rayman223/ha-maintenance-tracker/issues/16) | [#34](https://github.com/Rayman223/ha-maintenance-tracker/pull/34) | Fiabiliser la détection des cycles | Exclure les pauses et arrêts du temps actif. Tester les sources indisponibles, les redémarrages et le seuil minimum sans double comptage. |
 | [#17](https://github.com/Rayman223/ha-maintenance-tracker/issues/17) | [#35](https://github.com/Rayman223/ha-maintenance-tracker/pull/35) | Sauvegarder les tâches dès leur création | Conserver les dates et compteurs au redémarrage, nettoyer les notifications obsolètes et limiter les écritures. |
 | [#18](https://github.com/Rayman223/ha-maintenance-tracker/issues/18) | [#36](https://github.com/Rayman223/ha-maintenance-tracker/pull/36) | Stabiliser la carte multiappareil | Cibler le bon compteur, retirer le message vide après création, restaurer le pied de carte et éviter les parcours inutiles du registre. |
-| [#19](https://github.com/Rayman223/ha-maintenance-tracker/issues/19) | [#37](https://github.com/Rayman223/ha-maintenance-tracker/pull/37) | Adopter le domaine Appliance Care et guider la migration | Séparer les ressources, services et événements de l'intégration homonyme. Préserver les données existantes par conversion guidée. |
+| [#19](https://github.com/Rayman223/ha-maintenance-tracker/issues/19) | [#37](https://github.com/Rayman223/ha-maintenance-tracker/pull/37) | Adopter le domaine Appliance Care | Séparer les ressources, services et événements de l'intégration homonyme. |
 | [#31](https://github.com/Rayman223/ha-maintenance-tracker/issues/31) | [#38](https://github.com/Rayman223/ha-maintenance-tracker/pull/38) | Internationaliser et personnaliser la carte | Charger les dictionnaires anglais et français à la demande. Gérer les variantes, les clés manquantes, l’accessibilité et les icônes MDI. |
 | [#24](https://github.com/Rayman223/ha-maintenance-tracker/issues/24) | [#39](https://github.com/Rayman223/ha-maintenance-tracker/pull/39) | Historiser les interventions et les dépenses | Conserver les relevés, notes, montants et consommables. Permettre la consultation paginée et filtrée. |
 | [#27](https://github.com/Rayman223/ha-maintenance-tracker/issues/27) | [#40](https://github.com/Rayman223/ha-maintenance-tracker/pull/40) | Visualiser les statistiques d’utilisation | Agréger l’usage et les dépenses par jour et présenter des graphiques sur 7 jours, 30 jours et 12 mois. |
@@ -27,7 +27,7 @@ Les branches sont cumulatives et ciblent `main`. Pour intégrer l’ensemble en 
 | [#22](https://github.com/Rayman223/ha-maintenance-tracker/issues/22) | [#48](https://github.com/Rayman223/ha-maintenance-tracker/pull/48) | Gérer les entretiens au quotidien | Modifier, dupliquer, supprimer et confirmer une intervention datée avec note. Conserver les instructions et prévenir les doubles envois. |
 | [#29](https://github.com/Rayman223/ha-maintenance-tracker/issues/29) | [#49](https://github.com/Rayman223/ha-maintenance-tracker/pull/49) | Ajouter les modes compact et badge | Fournir trois présentations configurables, cadrans, options de contenu et validation dans chaque mode. |
 | [#30](https://github.com/Rayman223/ha-maintenance-tracker/issues/30) | [#50](https://github.com/Rayman223/ha-maintenance-tracker/pull/50) | Filtrer les maintenances par proximité et urgence | Rendre configurables les fenêtres de visibilité et les quatre degrés de priorité. Garder les tâches accessibles dans le gestionnaire. |
-| [#33](https://github.com/Rayman223/ha-maintenance-tracker/issues/33) | [#51](https://github.com/Rayman223/ha-maintenance-tracker/pull/51) | Préparer la distribution Appliance Care dans HACS | Documenter installation et migration, illustrer les cartes, vérifier la distribution et préparer la release puis le référencement après fusion manuelle. |
+| [#33](https://github.com/Rayman223/ha-maintenance-tracker/issues/33) | [#51](https://github.com/Rayman223/ha-maintenance-tracker/pull/51) | Préparer la distribution Appliance Care dans HACS | Documenter l’installation et les sauvegardes, illustrer les cartes, vérifier la distribution et préparer la release puis le référencement après fusion manuelle. |
 
 ## Validation et diffusion
 
@@ -35,6 +35,7 @@ Les branches sont cumulatives et ciblent `main`. Pour intégrer l’ensemble en 
 - [x] Tester les droits, les exports, la reprise des identifiants et le refus des données invalides.
 - [x] Vérifier la parité des traductions et les changements de langue.
 - [x] Exercer la création multiple, les modifications et le journal sur une instance locale de Home Assistant avec Chromium. Capturer les vues pour la documentation.
-- [ ] Confirmer la version à publier et fusionner manuellement.
+- [x] Conserver la version `0.1.0` pendant la bêta.
+- [ ] Fusionner manuellement la PR cumulative.
 - [ ] Tester sur une installation HACS et un téléphone avec Companion App.
-- [ ] Après validation de `main`, publier la release et soumettre le dépôt au catalogue selon la [procédure HACS](../HACS.md).
+- [ ] Après la bêta et la validation de `main`, publier la release et soumettre le dépôt au catalogue selon la [procédure HACS](../HACS.md).
