@@ -135,6 +135,62 @@ const css=`
 `;
 
 class ApplianceCard extends Localized {
+ serviceDialog(id){
+  const task=this._hass.states[id];
+  this.panel=()=>`<form data-kind="done" data-id="${esc(id)}"><h3>${esc(task.attributes.task)}</h3>
+   <small>${this.t("ref")} · ${esc(task.attributes.task_ref)}</small>
+   ${this.field("date",this.dateInput(),"date",`required max="${this.dateInput()}"`)}
+   ${this.field("note") }${this.field("part") }${this.field("cost","","number","min=0 max=1000000 step=0.01")}
+   <footer>${button("cancel",this.t("cancel"))}<button class="primary">${this.t("confirm")}</button></footer></form>`;
+  this._render();
+ }
+ async taskAction(action,id){
+  if(action==="later"){
+   await this._hass.callService(PLATFORM,"snooze",{},{entity_id:id});return this.close(true);
+  }
+  const list=await this.refreshCatalog();
+  if(action==="settings"){
+    this.settingsEntry=list.find(e=>e.id===id)||list[0];
+    if(!this.settingsEntry)throw Error();
+    this.panel=()=>this.settingsPanel(list);
+  }else{
+    const t=list.flatMap(a=>a.tasks).find(t=>t.sensor===id);
+    if(!t)throw Error();
+    const ref=esc(t.ref),name=esc(t.config.name);
+    if(action==="options"){
+     this.panel=()=>`<h3>${name}</h3><small>${this.t("ref")} · ${ref}</small>${["edit","duplicate","delete"].map(k=>button(k,this.t(k),id)).join("")}${button("cancel",this.t("cancel"))}`;
+    }else{
+     this.panel=()=>`<form data-kind="${action}" data-id="${ref}"><h3>${name}</h3>
+       ${action==="edit"?this.taskFields(t.config,true):action==="duplicate"?this.field("name",t.config.name+" · "+this.t("copy"),"text","required"):this.t("remove_warning")}
+       <footer>${button("cancel",this.t("cancel"))}<button class="primary">${this.t(action)}</button></footer></form>`;
+    }
+  }
+  this._render();
+ }
+ settingsPanel(list){
+  const a=this.settingsEntry,s=a.settings;
+  const targets=unique([...Object.keys(this._hass.services.notify||{}).filter(n=>n==="notify"||n.startsWith("mobile_app_")),...s.targets]);
+  return `<form data-kind="settings" data-id="${esc(a.id)}"><h3>${this.t("notifications")}</h3>
+  <select name="settingsDevice">${list.map(e=>option(e.id,e.name,a.id)).join("")}</select>
+  ${this.checkbox("enabled",s.enabled,"notify")}${this.checkbox("persistent",s.persistent)}${this.checkbox("prealert",s.prealert)}
+  <label>${this.t("hour")}<select name="hour">${option("",this.t("instant"))}${Array.from({length:24},(_,i)=>option(i,String(i).padStart(2,"0")+":00",s.hour)).join("")}</select></label>
+  <fieldset><legend>${this.t("targets")}</legend>${targets.map(k=>`<label><input type="checkbox" name="targets" value="${esc(k)}" ${s.targets.includes(k)?"checked":""}>${esc(k)}</label>`).join("")}</fieldset>
+  ${this.checkbox("every_device",false)}${this.submitButtons()}</form>`;
+ }
+ async taskSubmit(form){
+  const kind=form.dataset.kind,id=form.dataset.id,d=new FormData(form);
+  if(kind==="settings"){
+   await this.rpc("settings",{entry_id:id,all:d.has("every_device"),settings:{enabled:d.has("enabled"),persistent:d.has("persistent"),prealert:d.has("prealert"),hour:d.get("hour")===""?null:+d.get("hour"),targets:d.getAll("targets")}});
+  }else if(kind==="done"){
+    const payload={note:d.get("note"),part:d.get("part"),cost:Number(d.get("cost"))};
+    if(d.get("date")!==this.dateInput())payload.serviced_at=d.get("date")+" 00:00:00";
+    await this._hass.callService(PLATFORM,"mark_serviced",payload,{entity_id:id});
+  }else{
+    const payload=kind==="edit"?this.readTask(form):kind==="duplicate"?{name:d.get("name")}:{};
+    await this._hass.callService(PLATFORM,kind+"_task",{task:id,...payload});
+  }
+  this.close(true);
+ }
  devicePicker(){
   const devices=Object.entries(this._hass.devices||{}).filter(([,d])=>d.name||d.name_by_user);
   return `<label>${this.t("device_source")}<select name="existing">${option("",this.t("custom"))}${devices.map(([key])=>option(key,this.deviceName(key))).join("")}</select></label>`;
@@ -359,7 +415,11 @@ class ApplianceCard extends Localized {
   ${a.instructions?`<p>${esc(a.instructions)}</p>`:""}
   <div class="actions">${this.actions(t)}</div></article>`;
  }
- actions(t){return isUnavailable(t)?"":button("done",this.t("done"),t.entity_id)}
+ actions(t){
+   if(isUnavailable(t))return "";
+   const id=t.entity_id;
+   return button("done",this.t("done"),id)+(["due_soon","overdue"].includes(t.state)?button("later",this.t("later"),id):"")+(this.admin?button("options",this.t("tools"),id):"");
+ }
  footer(tasks){
   const d=this._deviceId(tasks);
   const c=this._config.counter_entity||(d&&this.counters.find(id=>this._hass.entities[id]?.device_id===d));
@@ -406,7 +466,7 @@ class ApplianceCard extends Localized {
     <div class="bars" style="gap:${r.length>30?0:2}px">${values.map((v,i)=>`<span title="${r[i].date} · ${v}" style="height:${v/max*100}%"></span>`).join("")}</div></article>`;
    }).join("")+Object.entries(groups).map(([k,v])=>`<p>${esc(k||this.t("general"))} · ${this.money(v)}</p>`).join("");
  }
- menu(){return this.admin?["download","csv","import"].map(k=>button(k,this.t(k))).join(""):""}
+ menu(){return this.admin?["settings","download","csv","import"].map(k=>button(k,this.t(k))).join(""):""}
  content(tasks){
   if(this.tab==="calendar")return this.calendar(tasks);
   if(this.tab!=="tasks")return this.detailsView();
@@ -439,6 +499,7 @@ class ApplianceCard extends Localized {
   this.preview?.(el);
  }
  onChange(el){
+  if(el.name==="settingsDevice")return this.run(()=>this.taskAction("settings",el.value));
   if(el.dataset.filter&&el.dataset.filter!=="search"){this.filters[el.dataset.filter]=el.value;this._render()}
   if(el.dataset.view==="appliance"){this.appliance=el.value;this.offset=0;this.run(()=>this.details())}
   if(el.type==="file"&&el.files[0])this.run(async()=>{
