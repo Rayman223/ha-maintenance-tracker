@@ -36,7 +36,15 @@ test("locally filters user text without treating it as markup",()=>{
 test("compact tiles escape names and preserve the chosen item count",()=>{
  const c=new Card();c.setConfig({mode:"compact",count:1});
  c.locale="en"; c._strings={};
- const t={entity_id:"sensor.x",state:"ok",attributes:{task:"<tag>",progress:40}};
+ const t={entity_id:"sensor.x",state:"due_soon",attributes:{task:"<tag>",progress:40}};
  assert.equal(c.visible([t,t]).length,1);
  assert.ok(c.mini(t).includes("&lt;tag&gt;"));
+});
+test("overdue stays visible by default and user-configured windows work",()=>{
+ const c=new Card();c.setConfig({mode:"badge"});
+ const future={state:"ok",attributes:{next_due:"2099-01-01",progress:70}};
+ const old={state:"overdue",attributes:{next_due:"2020-01-01",progress:100}};
+ assert.equal(c.visible([future,old]).length,1);
+ assert.equal(c.priority(future),"medium");
+ c.setConfig({after:14});assert.equal(c.visible([old]).length,0);
 });

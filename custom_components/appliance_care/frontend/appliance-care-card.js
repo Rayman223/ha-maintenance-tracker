@@ -143,8 +143,31 @@ const css=`
  @container (max-width:350px){.summary{padding:5px}nav button{font-size:.8em}button{padding:8px}.actions{justify-content:start}}
 `;
 
-const defaults={mode:"manager",count:8,show_counter:true,show_progress:true,show_name:true,show_age:true,show_summary:true,tile_background:true,circular:true};
+const defaults={before:3,mode:"manager",count:8,show_counter:true,show_progress:true,show_name:true,show_age:true,show_summary:true,tile_background:true,circular:true};
 class ApplianceCard extends Localized {
+ priority(t){
+  if(isUnavailable(t))return "unavailable";
+  const p=t.attributes.progress||0;
+  return t.state==="overdue"?"critical":p>=80?"high":p>=60?"medium":"low";
+ }
+ tone(t){return ({low:"var(--success-color,#168456)",medium:"#aa8200",high:"#ce6600",critical:"var(--error-color,#c34234)"})[this.priority(t)]||"var(--sub)"}
+ visible(tasks){
+  const c=this._config;
+  return tasks.filter(t=>{
+   if(isUnavailable(t))return true;
+   const due=t.attributes.next_due;
+   if(t.state==="overdue"){
+    if(!due||c.after==null||c.after==="")return true;
+    return this.daysTo(due)>=-Number(c.after);
+   }
+   if(c.only_due)return false;
+   return due?this.daysTo(due)<=c.before:t.state==="due_soon";
+  }).slice(0,Math.max(1,Math.min(8,c.count)));
+ }
+ daysTo(value){
+   const date=new Intl.DateTimeFormat("sv-SE",{timeZone:this._hass?.config?.time_zone,year:"numeric",month:"2-digit",day:"2-digit"});
+   return (Date.parse(date.format(new Date(value)))-Date.parse(date.format(new Date())))/86400000;
+ }
  get mode(){return this._config.mode||"manager"}
  dial(t){
   const n=Math.max(0,Math.min(100,Number(t.attributes.progress)||0));
@@ -166,9 +189,8 @@ class ApplianceCard extends Localized {
    ${!badge&&c.show_age?`<small>${esc(usage)}</small>`:""}
    ${!badge&&c.show_summary?`<small>${esc(this.hint(t))}</small>`:""}
    ${!badge&&c.show_notes?`<small>${esc(a.instructions)}</small>`:""}
-   ${!badge&&c.show_urgency?`<span class="pill">${this.t(t.state)}</span>`:""}${controls}</div>`;
+   ${!badge&&c.show_urgency?`<span class="pill">${this.t(this.priority(t))}</span>`:""}${controls}</div>`;
  }
- visible(tasks){return tasks.slice(0,this._config.count)}
  serviceDialog(id){
   const task=this._hass.states[id];
   this.panel=()=>`<form data-kind="done" data-id="${esc(id)}"><h3>${esc(task.attributes.task)}</h3>
@@ -406,7 +428,7 @@ class ApplianceCard extends Localized {
  device(t){return this._hass.entities?.[t.entity_id]?.device_id}
  tasks(){
   const h=this._hass;
-  const ids=this._config.entities||(this.ids.length?this.ids:(this.related.length?this.related.filter(id=>h.states[id]?.attributes?.task_ref):sniffedTaskIds(h)));
+  const ids=this._config.entities?.length?this._config.entities:(this.ids.length?this.ids:(this.related.length?this.related.filter(id=>h.states[id]?.attributes?.task_ref):sniffedTaskIds(h)));
   return ids.map(id=>h.states[id]).filter(t=>t&&(!this._config.device||this.device(t)===this._config.device))
     .sort((a,b)=>(STATUS_ORDER[a.state]??9)-(STATUS_ORDER[b.state]??9)||(b.attributes.progress||0)-(a.attributes.progress||0));
  }
@@ -418,7 +440,7 @@ class ApplianceCard extends Localized {
  }
  selected(tasks){
   const f=this.filters;
-  return tasks.filter(t=>(!f.device||this.device(t)===f.device)&&(!f.category||t.attributes.category===f.category)&&(!f.state||t.state===f.state)&&[t.attributes.task,this.deviceName(this.device(t)),t.attributes.category,t.attributes.instructions].join(" ").toLowerCase().includes((f.search||"").toLowerCase()));
+  return tasks.filter(t=>(!f.priority||this.priority(t)===f.priority)&&(!f.device||this.device(t)===f.device)&&(!f.category||t.attributes.category===f.category)&&(!f.state||t.state===f.state)&&[t.attributes.task,this.deviceName(this.device(t)),t.attributes.category,t.attributes.instructions].join(" ").toLowerCase().includes((f.search||"").toLowerCase()));
  }
  date(value){
   if(!value)return this.t("never");
@@ -435,7 +457,6 @@ class ApplianceCard extends Localized {
    const n=a[key+"_remaining"];
    return this.t(n<0?"late":"remaining",{duration:this.unit(n,key.slice(0,-1))});
  }
- tone(t){return ({ok:"var(--success-color,#168456)",due_soon:"var(--warning-color,#bf7500)",overdue:"var(--error-color,#c34234)"})[t.state]||"var(--sub)"}
  row(t){
   const a=t.attributes,id=t.entity_id;
   const p=Math.min(100,Math.max(0,Number(a.progress)||0));
@@ -443,7 +464,7 @@ class ApplianceCard extends Localized {
   <div class="line">${this._config.circular&&this._config.show_progress?this.dial(t):icon(a.task_icon||"mdi:wrench-outline")}<div class="grow">
   <small>${esc([this.deviceName(this.device(t)),a.category].filter(Boolean).join(" · "))}</small>
   <h3>${button("info",esc(a.task||a.friendly_name||id),id,"plain")}</h3></div>
-  <span class="pill">${this.t(t.state)} · ${p}%</span></div>
+  <span class="pill">${this.t(t.state==="overdue"&&a.next_due&&this.daysTo(a.next_due)===0&&a.days_remaining<=0&&a.days_limit?"due_today":t.state)} · ${p}%</span></div>
   ${this._config.show_progress&&!this._config.circular?`<div class="meter"><i style="width:${p}%"></i></div>`:""}
   <div class="line"><small>${esc(this.hint(t))}</small><small>${this.t("last")} · ${this.date(a.last_service)}</small></div>
   ${a.instructions?`<p>${esc(a.instructions)}</p>`:""}
@@ -468,6 +489,7 @@ class ApplianceCard extends Localized {
  controls(tasks){
   const select=(key,label,values,display=v=>v)=>`<select aria-label="${this.t(label)}" data-filter="${key}">${option("",this.t(label))}${unique(values).map(v=>option(v,display(v),this.filters[key])).join("")}</select>`;
   return `<div class="summary">${["overdue","due_soon","ok"].map(k=>`<button data-action="state" data-id="${k}" class="${this.filters.state===k?"active":""}" style="--tone:${this.tone({state:k})}"><strong>${tasks.filter(t=>t.state===k).length}</strong>${this.t(k)}</button>`).join("")}</div>
+  <div class="line">${["critical","high","medium","low"].map(k=>button("priority",this.t(k)+" · "+tasks.filter(t=>this.priority(t)===k).length,k,this.filters.priority===k?"active":"plain label")).join("")}</div>
   <div class="grid"><input data-filter="search" type="search" aria-label="${this.t("search")}" placeholder="${this.t("search")}" value="${esc(this.filters.search)}">
   ${this._config.device?"":select("device","appliance",tasks.map(t=>this.device(t)),d=>this.deviceName(d))}
   ${select("category","category",tasks.map(t=>t.attributes.category))}</div>`;
@@ -562,7 +584,8 @@ class ApplianceCard extends Localized {
  async act(action,id){
   switch(action){
    case "info":this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:id},bubbles:true,composed:true}));return;
-   case "state":this.filters.state=this.filters.state===id?"":id;break;
+   case "priority":this.filters.state="";this.filters.priority=this.filters.priority===id?"":id;break;
+   case "state":this.filters.priority="";this.filters.state=this.filters.state===id?"":id;break;
    case "tab":this.tab=id;this.offset=0;this.result=null;if(["statistics","journal"].includes(id))return this.details();break;
    case "period":this.period=+id;return this.details();
    case "refresh":this.offset=0;return this.details();
@@ -607,6 +630,10 @@ class Editor extends Localized {
   this.form.computeLabel=field=>this.t(field.name==="device"?"appliance":field.name);
   this.form.hass=this._hass;this.form.data={...defaults,...this.config};
   this.form.schema=[{name:"title",selector:{text:{}}},{name:"device",selector:{device:{integration:PLATFORM}}},{name:"mode",selector:{select:{options:["manager","compact","badge"].map(value=>({value,label:this.t(value)}))}}},
+  {name:"entities",selector:{entity:{domain:"sensor",integration:PLATFORM,multiple:true}}},
+  {name:"before",selector:{number:{min:0,max:3650,mode:"box"}}},
+  {name:"after",selector:{number:{min:0,max:3650,mode:"box"}}},
+  {name:"only_due",selector:{boolean:{}}},
   {name:"count",selector:{number:{min:1,max:8,step:1}}},
   {name:"accent",selector:{text:{}}},
   ...["show_progress","show_counter","circular","show_name","show_age","show_summary","show_notes","show_urgency","tile_background","dial_background"].map(name=>({name,selector:{boolean:{}}}))];
