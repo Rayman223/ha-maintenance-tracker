@@ -7,7 +7,7 @@ description: >-
   le commit, le push et l’ouverture de la PR. La fusion reste manuelle.
 ---
 
-# Corriger une issue GitHub de Maintenance Tracker
+# Corriger une issue GitHub de Appliance Care
 
 Invoquer avec `$fix-issue 12` depuis le dépôt. Répondre en français et rédiger
 le code, les commentaires et les docstrings en anglais. Suivre les consignes
@@ -38,7 +38,7 @@ RTK de l’environnement.
 
 ## 2. Implémenter
 
-- `custom_components/maintenance_tracker/coordinator.py` centralise les
+- `custom_components/appliance_care/coordinator.py` centralise les
   mutations, la persistance et le rafraîchissement de l’état. Faire déléguer
   les entités à `MaintenanceCoordinator` et utiliser `coordinator.data` pour
   lire leurs états.
@@ -54,7 +54,7 @@ RTK de l’environnement.
   `services.yaml`, les traductions et le garde `MaintenanceEntity` afin qu’une
   cible incompatible reçoive une erreur Home Assistant explicite.
 - La carte Lovelace est servie directement depuis
-  `custom_components/maintenance_tracker/frontend/maintenance-tracker-card.js`.
+  `custom_components/appliance_care/frontend/appliance-care-card.js`.
   Modifier le fichier JavaScript natif. Actualiser le README lorsque le
   comportement documenté des entités, des services ou de la carte change.
 - Vérifier la compatibilité des API utilisées avec la version minimale de
@@ -78,7 +78,7 @@ ruff check .
 ruff format --check .
 python scripts/build_translations.py --check
 pytest
-node --check custom_components/maintenance_tracker/frontend/maintenance-tracker-card.js
+node --check custom_components/appliance_care/frontend/appliance-care-card.js
 ```
 
 Pour une correction visuelle ou un comportement propre à Home Assistant,

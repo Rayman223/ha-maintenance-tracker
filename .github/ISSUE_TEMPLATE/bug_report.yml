@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a problem with Maintenance Tracker
+description: Report a problem with Appliance Care
 labels: ["bug"]
 body:
   - type: textarea
@@ -13,7 +13,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Maintenance Tracker version
+      label: Appliance Care version
       placeholder: "0.1.0"
     validations:
       required: true
@@ -41,6 +41,6 @@ body:
     attributes:
       label: Relevant logs
       description: >
-        Enable debug logging for `custom_components.maintenance_tracker`
+        Enable debug logging for `custom_components.appliance_care`
         and paste the output here.
       render: text

@@ -41,28 +41,28 @@
       "init": {
         "title": "Cycle counting",
         "data": {
-          "detection_mode": "[%key:component::maintenance_tracker::config::step::user::data::detection_mode%]"
+          "detection_mode": "[%key:component::appliance_care::config::step::user::data::detection_mode%]"
         },
         "data_description": {
-          "detection_mode": "[%key:component::maintenance_tracker::config::step::user::data_description::detection_mode%]"
+          "detection_mode": "[%key:component::appliance_care::config::step::user::data_description::detection_mode%]"
         }
       },
       "detection": {
-        "title": "[%key:component::maintenance_tracker::config::step::detection::title%]",
-        "description": "[%key:component::maintenance_tracker::config::step::detection::description%]",
+        "title": "[%key:component::appliance_care::config::step::detection::title%]",
+        "description": "[%key:component::appliance_care::config::step::detection::description%]",
         "data": {
-          "source_entity": "[%key:component::maintenance_tracker::config::step::detection::data::source_entity%]",
-          "power_threshold": "[%key:component::maintenance_tracker::config::step::detection::data::power_threshold%]",
-          "active_states": "[%key:component::maintenance_tracker::config::step::detection::data::active_states%]",
-          "min_active_duration": "[%key:component::maintenance_tracker::config::step::detection::data::min_active_duration%]",
-          "idle_debounce": "[%key:component::maintenance_tracker::config::step::detection::data::idle_debounce%]"
+          "source_entity": "[%key:component::appliance_care::config::step::detection::data::source_entity%]",
+          "power_threshold": "[%key:component::appliance_care::config::step::detection::data::power_threshold%]",
+          "active_states": "[%key:component::appliance_care::config::step::detection::data::active_states%]",
+          "min_active_duration": "[%key:component::appliance_care::config::step::detection::data::min_active_duration%]",
+          "idle_debounce": "[%key:component::appliance_care::config::step::detection::data::idle_debounce%]"
         },
         "data_description": {
-          "source_entity": "[%key:component::maintenance_tracker::config::step::detection::data_description::source_entity%]",
-          "power_threshold": "[%key:component::maintenance_tracker::config::step::detection::data_description::power_threshold%]",
-          "active_states": "[%key:component::maintenance_tracker::config::step::detection::data_description::active_states%]",
-          "min_active_duration": "[%key:component::maintenance_tracker::config::step::detection::data_description::min_active_duration%]",
-          "idle_debounce": "[%key:component::maintenance_tracker::config::step::detection::data_description::idle_debounce%]"
+          "source_entity": "[%key:component::appliance_care::config::step::detection::data_description::source_entity%]",
+          "power_threshold": "[%key:component::appliance_care::config::step::detection::data_description::power_threshold%]",
+          "active_states": "[%key:component::appliance_care::config::step::detection::data_description::active_states%]",
+          "min_active_duration": "[%key:component::appliance_care::config::step::detection::data_description::min_active_duration%]",
+          "idle_debounce": "[%key:component::appliance_care::config::step::detection::data_description::idle_debounce%]"
         }
       }
     }
@@ -98,22 +98,22 @@
         },
         "reconfigure": {
           "title": "Edit maintenance task",
-          "description": "[%key:component::maintenance_tracker::config_subentries::task::step::user::description%]",
+          "description": "[%key:component::appliance_care::config_subentries::task::step::user::description%]",
           "data": {
-            "name": "[%key:component::maintenance_tracker::config_subentries::task::step::user::data::name%]",
-            "limit_cycles": "[%key:component::maintenance_tracker::config_subentries::task::step::user::data::limit_cycles%]",
-            "limit_hours": "[%key:component::maintenance_tracker::config_subentries::task::step::user::data::limit_hours%]",
-            "limit_days": "[%key:component::maintenance_tracker::config_subentries::task::step::user::data::limit_days%]",
-            "warn_ratio": "[%key:component::maintenance_tracker::config_subentries::task::step::user::data::warn_ratio%]",
-            "notify": "[%key:component::maintenance_tracker::config_subentries::task::step::user::data::notify%]"
+            "name": "[%key:component::appliance_care::config_subentries::task::step::user::data::name%]",
+            "limit_cycles": "[%key:component::appliance_care::config_subentries::task::step::user::data::limit_cycles%]",
+            "limit_hours": "[%key:component::appliance_care::config_subentries::task::step::user::data::limit_hours%]",
+            "limit_days": "[%key:component::appliance_care::config_subentries::task::step::user::data::limit_days%]",
+            "warn_ratio": "[%key:component::appliance_care::config_subentries::task::step::user::data::warn_ratio%]",
+            "notify": "[%key:component::appliance_care::config_subentries::task::step::user::data::notify%]"
           },
           "data_description": {
-            "name": "[%key:component::maintenance_tracker::config_subentries::task::step::user::data_description::name%]",
-            "limit_cycles": "[%key:component::maintenance_tracker::config_subentries::task::step::user::data_description::limit_cycles%]",
-            "limit_hours": "[%key:component::maintenance_tracker::config_subentries::task::step::user::data_description::limit_hours%]",
-            "limit_days": "[%key:component::maintenance_tracker::config_subentries::task::step::user::data_description::limit_days%]",
-            "warn_ratio": "[%key:component::maintenance_tracker::config_subentries::task::step::user::data_description::warn_ratio%]",
-            "notify": "[%key:component::maintenance_tracker::config_subentries::task::step::user::data_description::notify%]"
+            "name": "[%key:component::appliance_care::config_subentries::task::step::user::data_description::name%]",
+            "limit_cycles": "[%key:component::appliance_care::config_subentries::task::step::user::data_description::limit_cycles%]",
+            "limit_hours": "[%key:component::appliance_care::config_subentries::task::step::user::data_description::limit_hours%]",
+            "limit_days": "[%key:component::appliance_care::config_subentries::task::step::user::data_description::limit_days%]",
+            "warn_ratio": "[%key:component::appliance_care::config_subentries::task::step::user::data_description::warn_ratio%]",
+            "notify": "[%key:component::appliance_care::config_subentries::task::step::user::data_description::notify%]"
           }
         }
       },

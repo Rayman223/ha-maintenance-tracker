@@ -1,4 +1,4 @@
-# Maintenance Tracker for Home Assistant
+# Appliance Care for Home Assistant
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 [![Validate](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/validate.yml/badge.svg)](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/validate.yml)
@@ -36,12 +36,12 @@ problem.
 1. HACS → ⋮ → **Custom repositories**
 2. Add `https://github.com/rayman223/ha-maintenance-tracker`, category
    **Integration**
-3. Install **Maintenance Tracker**, then restart Home Assistant
-4. **Settings → Devices & services → Add integration → Maintenance Tracker**
+3. Install **Appliance Care**, then restart Home Assistant
+4. **Settings → Devices & services → Add integration → Appliance Care**
 
 ### Manual
 
-Copy `custom_components/maintenance_tracker` into your Home Assistant
+Copy `custom_components/appliance_care` into your Home Assistant
 `config/custom_components/` directory and restart.
 
 Requires Home Assistant **2025.12** or newer.
@@ -110,12 +110,12 @@ three for `hours` and `days`, plus `last_service`, `service_count` and
 
 ## The dashboard card
 
-The integration serves and registers `custom:maintenance-tracker-card` itself,
+The integration serves and registers `custom:appliance-care-card` itself,
 so it is available as soon as the integration is installed. Add it from the card
 picker, or in YAML:
 
 ```yaml
-type: custom:maintenance-tracker-card
+type: custom:appliance-care-card
 device: 1f2e3d4c5b6a79889900112233445566
 ```
 
@@ -135,12 +135,12 @@ as serviced; clicking the name opens the usual more-info dialog.
 
 | Service | Target | Description |
 | --- | --- | --- |
-| `maintenance_tracker.add_cycles` | the appliance's *Cycles* sensor | Adds `count` cycles (negative to correct a miscount). |
-| `maintenance_tracker.set_cycles` | the appliance's *Cycles* sensor | Sets the counter to an absolute value. |
-| `maintenance_tracker.mark_serviced` | a task status sensor | Records the task as done, with an optional `note` and `serviced_at`. |
+| `appliance_care.add_cycles` | the appliance's *Cycles* sensor | Adds `count` cycles (negative to correct a miscount). |
+| `appliance_care.set_cycles` | the appliance's *Cycles* sensor | Sets the counter to an absolute value. |
+| `appliance_care.mark_serviced` | a task status sensor | Records the task as done, with an optional `note` and `serviced_at`. |
 
 ```yaml
-action: maintenance_tracker.mark_serviced
+action: appliance_care.mark_serviced
 target:
   entity_id: sensor.washing_machine_replace_the_filter
 data:
@@ -151,9 +151,9 @@ data:
 
 | Event | Fired when |
 | --- | --- |
-| `maintenance_tracker_cycle_completed` | A cycle finishes. Includes `cycles`, `duration`, `started_at`, `ended_at`. |
-| `maintenance_tracker_maintenance_due` | A task reaches a limit. Includes `task` and `ratio`. |
-| `maintenance_tracker_maintenance_completed` | A task is marked as serviced. |
+| `appliance_care_cycle_completed` | A cycle finishes. Includes `cycles`, `duration`, `started_at`, `ended_at`. |
+| `appliance_care_maintenance_due` | A task reaches a limit. Includes `task` and `ratio`. |
+| `appliance_care_maintenance_completed` | A task is marked as serviced. |
 
 Counting a cycle from an appliance that reports its own end-of-programme:
 
@@ -163,7 +163,7 @@ triggers:
     entity_id: sensor.washer_programme
     to: finished
 actions:
-  - action: maintenance_tracker.add_cycles
+  - action: appliance_care.add_cycles
     target:
       entity_id: sensor.washing_machine_cycles
 ```
@@ -173,7 +173,7 @@ Announcing a due task on a speaker:
 ```yaml
 triggers:
   - trigger: event
-    event_type: maintenance_tracker_maintenance_due
+    event_type: appliance_care_maintenance_due
 actions:
   - action: tts.speak
     target:
@@ -205,7 +205,7 @@ pip install -r requirements-dev.txt
 ruff check . && ruff format --check .
 python scripts/build_translations.py --check   # keeps translations/en.json in sync
 pytest
-node --check custom_components/maintenance_tracker/frontend/maintenance-tracker-card.js
+node --check custom_components/appliance_care/frontend/appliance-care-card.js
 ```
 
 English wording lives in `strings.json`; `translations/en.json` is generated
@@ -213,8 +213,10 @@ from it by `scripts/build_translations.py`. Other languages, such as
 `translations/fr.json`, are written by hand.
 
 The brand icon is generated too — `python scripts/build_brand_assets.py`
-redraws `custom_components/maintenance_tracker/brand/` at both required sizes.
+redraws `custom_components/appliance_care/brand/` at both required sizes.
 
 ## License
 
 [MIT](LICENSE)
+
+Upgrading an existing installation? Follow the [migration guide](MIGRATION.md) before updating.

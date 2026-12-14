@@ -16,13 +16,13 @@ Workflow à exécuter avant `git merge`, `gh pr merge` ou `git push origin main`
 ## Phase 2 — Vérification bump version
 
 La version vit à **deux endroits qui doivent rester identiques** :
-- `custom_components/maintenance_tracker/manifest.json` → `version` (lue par HACS)
-- `custom_components/maintenance_tracker/frontend/maintenance-tracker-card.js`
+- `custom_components/appliance_care/manifest.json` → `version` (lue par HACS)
+- `custom_components/appliance_care/frontend/appliance-care-card.js`
   → `const VERSION` (sert le cache-busting du navigateur et le log console)
 
 1. Lire les deux valeurs locales — **si elles divergent, c'est un bug à corriger
    avant tout**
-2. `rtk git show origin/main:custom_components/maintenance_tracker/manifest.json` — version sur main
+2. `rtk git show origin/main:custom_components/appliance_care/manifest.json` — version sur main
 3. Comparer :
    - Si version locale > version main → ✅ bump déjà fait
    - Si version locale == version main → ⚠️ bump manquant, passer à Phase 3
@@ -39,8 +39,8 @@ Analyser les commits `origin/main..HEAD` pour suggérer le type de bump :
 
 Proposer la nouvelle valeur, attendre validation, puis :
 1. Éditer `version` dans `manifest.json`
-2. Éditer `VERSION` dans `maintenance-tracker-card.js` (même valeur)
-3. `rtk git add custom_components/maintenance_tracker/manifest.json custom_components/maintenance_tracker/frontend/maintenance-tracker-card.js`
+2. Éditer `VERSION` dans `appliance-care-card.js` (même valeur)
+3. `rtk git add custom_components/appliance_care/manifest.json custom_components/appliance_care/frontend/appliance-care-card.js`
 4. `rtk git commit -m "chore: bump version to <X.Y.Z>"`
 
 ## Phase 4 — Rejouer les checks CI en local
@@ -50,7 +50,7 @@ rtk ruff check .
 rtk ruff format --check .
 rtk python scripts/build_translations.py --check
 rtk pytest
-rtk node --check custom_components/maintenance_tracker/frontend/maintenance-tracker-card.js
+rtk node --check custom_components/appliance_care/frontend/appliance-care-card.js
 ```
 
 `hassfest` et la validation HACS ne tournent qu'en CI : si une PR est ouverte,

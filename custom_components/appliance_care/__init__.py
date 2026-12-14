@@ -1,4 +1,4 @@
-"""The Maintenance Tracker integration."""
+"""The Appliance Care integration."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from .coordinator import MaintenanceConfigEntry, MaintenanceCoordinator
 _LOGGER = logging.getLogger(__name__)
 
 FRONTEND_DIR = "frontend"
-CARD_FILENAME = "maintenance-tracker-card.js"
+CARD_FILENAME = "appliance-care-card.js"
 CARD_URL = f"/{DOMAIN}/{CARD_FILENAME}"
 
 #: Guards the one-time, hass-wide frontend registration.
@@ -73,7 +73,7 @@ async def _async_register_frontend(hass: HomeAssistant) -> None:
     """Serve the bundled Lovelace card and load it, once per Home Assistant.
 
     Doing this here is what removes the usual "add a Lovelace resource" step:
-    installing the integration is enough for `custom:maintenance-tracker-card`
+    installing the integration is enough for `custom:appliance-care-card`
     to exist.
 
     Everything here is best effort. Tracking maintenance is the point of the
@@ -94,7 +94,7 @@ async def _async_register_frontend(hass: HomeAssistant) -> None:
     if not await hass.async_add_executor_job(card_path.is_file):
         _LOGGER.warning(
             "Bundled card not found at %s; the integration still works, but "
-            "custom:maintenance-tracker-card will be unavailable",
+            "custom:appliance-care-card will be unavailable",
             card_path,
         )
         return

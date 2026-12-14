@@ -1,4 +1,4 @@
-"""Data model for the Maintenance Tracker integration.
+"""Data model for the Appliance Care integration.
 
 Counters are stored once per appliance, as lifetime totals, and every
 maintenance task records the totals it was last serviced at. A task's progress

@@ -1,4 +1,4 @@
-"""Binary sensor platform for Maintenance Tracker."""
+"""Binary sensor platform for Appliance Care."""
 
 from __future__ import annotations
 

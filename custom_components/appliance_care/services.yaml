@@ -1,7 +1,7 @@
 add_cycles:
   target:
     entity:
-      integration: maintenance_tracker
+      integration: appliance_care
       domain: sensor
   fields:
     count:
@@ -18,7 +18,7 @@ add_cycles:
 set_cycles:
   target:
     entity:
-      integration: maintenance_tracker
+      integration: appliance_care
       domain: sensor
   fields:
     count:
@@ -34,7 +34,7 @@ set_cycles:
 mark_serviced:
   target:
     entity:
-      integration: maintenance_tracker
+      integration: appliance_care
       domain: sensor
   fields:
     note:

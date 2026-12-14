@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-COMPONENT = "maintenance_tracker"
+COMPONENT = "appliance_care"
 ROOT = Path(__file__).resolve().parent.parent
 COMPONENT_DIR = ROOT / "custom_components" / COMPONENT
 STRINGS = COMPONENT_DIR / "strings.json"

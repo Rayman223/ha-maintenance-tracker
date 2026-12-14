@@ -1,10 +1,10 @@
-"""Constants for the Maintenance Tracker integration."""
+"""Constants for the Appliance Care integration."""
 
 from __future__ import annotations
 
 from typing import Final
 
-DOMAIN: Final = "maintenance_tracker"
+DOMAIN: Final = "appliance_care"
 
 PLATFORMS: Final = ["binary_sensor", "button", "sensor"]
 
