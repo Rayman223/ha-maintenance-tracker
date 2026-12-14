@@ -60,6 +60,10 @@ class ApplianceState:
     last_tick: datetime | None = None
     """Last instant runtime was accounted for; end of cycle on restart."""
 
+    daily: dict[str, list[float]] = field(default_factory=dict)
+    tracking_since: str = field(
+        default_factory=lambda: dt_util.now().date().isoformat()
+    )
     cycle_runtime: float = 0.0
     """Runtime credited to the in-flight cycle, rolled back if it is discarded."""
 
@@ -67,6 +71,9 @@ class ApplianceState:
     def from_dict(cls, data: dict[str, Any]) -> Self:
         """Restore from storage."""
         return cls(
+            daily=dict(data.get("daily", {})),
+            tracking_since=data.get("tracking_since")
+            or dt_util.now().date().isoformat(),
             cycles=int(data.get("cycles", 0)),
             runtime=float(data.get("runtime", 0.0)),
             active_since=_parse_dt(data.get("active_since")),
@@ -77,6 +84,8 @@ class ApplianceState:
     def as_dict(self) -> dict[str, Any]:
         """Serialise for storage."""
         return {
+            "daily": self.daily,
+            "tracking_since": self.tracking_since,
             "cycles": self.cycles,
             "runtime": self.runtime,
             "active_since": _dump_dt(self.active_since),

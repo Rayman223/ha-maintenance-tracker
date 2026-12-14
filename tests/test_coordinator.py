@@ -342,3 +342,17 @@ async def test_history_filters_and_reload(hass, manual_entry, setup_integration)
     assert coordinator.journal("FILTER")["rows"][0]["cost"] == 19.5
     assert coordinator.journal(limit=1)["total"] == 2
     assert len(coordinator.journal(offset=1)["rows"]) == 1
+
+
+async def test_daily_usage(manual_entry, setup_integration, freezer):
+    """Project usage only after at least seven days of observations."""
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    await c.async_add_cycles(7)
+    await c.async_add_runtime_hours(14)
+    assert c.usage_rates() == (0, 0)
+    await c.async_mark_serviced(_only_task(manual_entry), cost=10)
+    freezer.tick(timedelta(days=6))
+    assert c.usage_rates() == (1, 2)
+    assert c.statistics(7)[0]["cost"] == 10
+    assert len(c.statistics(365)) == 365
