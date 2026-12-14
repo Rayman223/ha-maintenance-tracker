@@ -94,6 +94,7 @@ class TaskState:
     last_service: datetime | None = None
     service_count: int = 0
     last_note: str | None = None
+    history: list[dict[str, Any]] = field(default_factory=list)
     notified: bool = False
     """Whether the current overdue period already produced a notification."""
 
@@ -106,6 +107,7 @@ class TaskState:
             last_service=_parse_dt(data.get("last_service")),
             service_count=int(data.get("service_count", 0)),
             last_note=data.get("last_note"),
+            history=list(data.get("history", [])),
             notified=bool(data.get("notified", False)),
         )
 
@@ -117,6 +119,7 @@ class TaskState:
             "last_service": _dump_dt(self.last_service),
             "service_count": self.service_count,
             "last_note": self.last_note,
+            "history": list(self.history),
             "notified": self.notified,
         }
 

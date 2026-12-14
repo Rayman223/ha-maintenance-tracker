@@ -136,8 +136,12 @@
   },
   "entity": {
     "sensor": {
-      "cycles": { "name": "Cycles" },
-      "runtime": { "name": "Runtime" },
+      "cycles": {
+        "name": "Cycles"
+      },
+      "runtime": {
+        "name": "Runtime"
+      },
       "task_status": {
         "name": "{task}",
         "state": {
@@ -146,17 +150,31 @@
           "overdue": "Due"
         }
       },
-      "task_progress": { "name": "{task} progress" },
-      "task_last_service": { "name": "{task} last service" }
+      "task_progress": {
+        "name": "{task} progress"
+      },
+      "task_last_service": {
+        "name": "{task} last service"
+      }
     },
     "binary_sensor": {
-      "maintenance_required": { "name": "Maintenance required" },
-      "cycle_running": { "name": "Cycle running" },
-      "task_due": { "name": "{task} due" }
+      "maintenance_required": {
+        "name": "Maintenance required"
+      },
+      "cycle_running": {
+        "name": "Cycle running"
+      },
+      "task_due": {
+        "name": "{task} due"
+      }
     },
     "button": {
-      "register_cycle": { "name": "Register a cycle" },
-      "mark_serviced": { "name": "{task} serviced" }
+      "register_cycle": {
+        "name": "Register a cycle"
+      },
+      "mark_serviced": {
+        "name": "{task} serviced"
+      }
     }
   },
   "services": {
@@ -198,6 +216,9 @@
   "exceptions": {
     "wrong_target": {
       "message": "The {service} action does not apply to {entity_id}. Target the appliance's “{expected}” entity instead."
+    },
+    "invalid_service": {
+      "message": "Enter a past or current service date and a non-negative cost."
     }
   }
 }
