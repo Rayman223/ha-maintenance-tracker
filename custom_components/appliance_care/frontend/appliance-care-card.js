@@ -85,7 +85,43 @@ const relativeDate = (iso) => {
   return `${years} year${years === 1 ? "" : "s"} ago`;
 };
 
-class MaintenanceTrackerCard extends HTMLElement {
+const languages = new Map();
+function dictionary(language) {
+  if (!languages.has(language)) {
+    const url = "/appliance_care/translations/" + encodeURIComponent(language) + ".json?v=" + VERSION;
+    languages.set(language, fetch(url).then(response => response.ok ? response.json() : {}));
+  }
+  return languages.get(language);
+}
+class Localized extends HTMLElement {
+  _strings = {};
+  async localize(hass) {
+    const locale = hass.selectedLanguage || hass.language || "en";
+    if (this.locale === locale) return;
+    this.locale = locale;
+    const base = locale.toLowerCase().split("-")[0];
+    try {
+      const [english, translated] = await Promise.all([dictionary("en"), dictionary(base)]);
+      if (this.locale !== locale) return;
+      this._strings = {...english, ...translated};
+      this._render();
+    } catch {
+      languages.clear();
+      this.locale = null;
+    }
+  }
+  t(key, vars={}) {
+    return (this._strings[key] || key).replace(/{(\w+)}/g, (_,k)=>vars[k] ?? "");
+  }
+  unit(value, kind) {
+    const n = Math.round(Math.abs(value)*10)/10;
+    const suffix = new Intl.PluralRules(this.locale).select(n);
+    const key = kind + "_" + suffix;
+    return this.t(this._strings[key] ? key : kind+"_other", {n:n.toLocaleString(this.locale)});
+  }
+}
+
+class MaintenanceTrackerCard extends Localized {
   constructor() {
     super();
     this._config = {};
@@ -123,6 +159,7 @@ class MaintenanceTrackerCard extends HTMLElement {
   set hass(hass) {
     const old = this._hass;
     this._hass = hass;
+    this.localize(hass);
     if (this._registry !== hass.entities || !this._ids) {
       this._registry = hass.entities;
       this._ids = registryIds(hass, TASK_KEY);
@@ -200,7 +237,7 @@ class MaintenanceTrackerCard extends HTMLElement {
     if (deviceId && devices[deviceId]) {
       return devices[deviceId].name_by_user || devices[deviceId].name;
     }
-    return "Maintenance";
+    return this.t("tasks");
   }
 
   /* -------------------------------------------------------------- render */
@@ -298,7 +335,7 @@ class MaintenanceTrackerCard extends HTMLElement {
     const action = document.createElement("button");
     action.className = "mt-action";
     action.type = "button";
-    action.title = "Mark as serviced";
+    action.title = this.t("done");
     action.innerHTML = wrenchIcon();
     action.addEventListener("click", () => this._markServiced(entityId));
 
@@ -336,7 +373,7 @@ class MaintenanceTrackerCard extends HTMLElement {
     const tone = unavailable ? "unavailable" : task.state;
 
     row.name.textContent = attrs.task || this._entityName(task.entity_id);
-    row.status.textContent = STATUS_LABELS[task.state] || task.state;
+    row.status.textContent = this.t(task.state);
     row.status.className = `mt-status ${tone}`;
     row.root.className = `mt-row ${tone}`;
     row.action.disabled = unavailable;
@@ -506,7 +543,7 @@ function wrenchIcon() {
 
 /* ----------------------------------------------------------- config editor */
 
-class MaintenanceTrackerCardEditor extends HTMLElement {
+class MaintenanceTrackerCardEditor extends Localized {
   setConfig(config) {
     this._config = config;
     this._render();
@@ -514,6 +551,7 @@ class MaintenanceTrackerCardEditor extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    this.localize(hass);
     this._render();
   }
 
@@ -522,13 +560,7 @@ class MaintenanceTrackerCardEditor extends HTMLElement {
 
     if (!this._form) {
       this._form = document.createElement("ha-form");
-      this._form.computeLabel = (schema) =>
-        ({
-          title: "Title",
-          device: "Appliance",
-          show_progress: "Show progress bars",
-          show_counter: "Show the cycle counter",
-        })[schema.name] || schema.name;
+      this._form.computeLabel = schema => this.t(schema.name);
       this._form.addEventListener("value-changed", (event) => {
         this.dispatchEvent(
           new CustomEvent("config-changed", {
