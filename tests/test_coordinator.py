@@ -326,3 +326,19 @@ async def test_initial_state_saved(manual_entry, setup_integration):
         saved["tasks"][key]["last_service"]
         == coordinator.data.tasks[key].last_service.isoformat()
     )
+
+
+async def test_history_filters_and_reload(hass, manual_entry, setup_integration):
+    """Keep parts, prices and previous notes after a reload."""
+    await setup_integration(manual_entry)
+    coordinator = manual_entry.runtime_data
+    key = _only_task(manual_entry)
+    await coordinator.async_mark_serviced(
+        key, part="Filter A", cost=19.5, note="replaced"
+    )
+    await coordinator.async_mark_serviced(key, note="cleaned")
+    await hass.config_entries.async_reload(manual_entry.entry_id)
+    coordinator = manual_entry.runtime_data
+    assert coordinator.journal("FILTER")["rows"][0]["cost"] == 19.5
+    assert coordinator.journal(limit=1)["total"] == 2
+    assert len(coordinator.journal(offset=1)["rows"]) == 1

@@ -216,6 +216,9 @@
   "exceptions": {
     "wrong_target": {
       "message": "The {service} action does not apply to {entity_id}. Target the appliance's “{expected}” entity instead."
+    },
+    "invalid_service": {
+      "message": "Enter a past or current service date and a non-negative cost."
     }
   }
 }

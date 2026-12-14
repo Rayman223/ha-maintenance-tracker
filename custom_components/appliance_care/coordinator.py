@@ -15,6 +15,7 @@ from homeassistant.core import (
     EventStateChangedData,
     HomeAssistant,
 )
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
@@ -314,19 +315,35 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         *,
         note: str | None = None,
         serviced_at: datetime | None = None,
+        cost: float = 0,
+        part: str | None = None,
     ) -> None:
         """Record a task as serviced: rebase its counters and clear the alert."""
         task = self._state.tasks.get(subentry_id)
         if task is None:
             return
 
+        when = dt_util.as_utc(serviced_at) if serviced_at else dt_util.utcnow()
+        if when > dt_util.utcnow() or not 0 <= cost <= 1e9:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="invalid_service"
+            )
+        progress = self.data.progress[subentry_id]
+        task.history.append(
+            {
+                "date": when.isoformat(),
+                "note": note,
+                "part": part,
+                "cost": round(cost, 2),
+                "currency": self.hass.config.currency,
+                "cycles": self._state.appliance.cycles,
+                "hours": round(self._state.appliance.runtime / SECONDS_PER_HOUR, 3),
+                "overdue": progress.is_overdue,
+            }
+        )
         task.baseline_cycles = self._state.appliance.cycles
         task.baseline_runtime = self._state.appliance.runtime
-        # `serviced_at` arrives from a service call as a naive datetime; treat
-        # it as local time, which is what the user typed.
-        task.last_service = (
-            dt_util.as_utc(serviced_at) if serviced_at else dt_util.utcnow()
-        )
+        task.last_service = when
         task.service_count += 1
         task.last_note = note
         task.notified = False
@@ -344,6 +361,26 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             },
         )
         await self._async_commit()
+
+    def journal(
+        self, query: str = "", offset: int = 0, limit: int = 30
+    ) -> dict[str, Any]:
+        """Filter before pagination, keeping the complete journal out of HA states."""
+        records = []
+        for key, task in self._state.tasks.items():
+            if key not in self.config_entry.subentries:
+                continue
+            for record in task.history:
+                row = {**record, "task": self.task_title(key), "subentry_id": key}
+                if (
+                    query.casefold()
+                    in " ".join(
+                        str(row.get(k) or "") for k in ("task", "note", "part", "date")
+                    ).casefold()
+                ):
+                    records.append(row)
+        records.sort(key=lambda row: row["date"], reverse=True)
+        return {"total": len(records), "rows": records[offset : offset + limit]}
 
     async def _async_commit(self) -> None:
         """Persist and publish the new state to the entities."""

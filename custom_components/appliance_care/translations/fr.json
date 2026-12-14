@@ -136,8 +136,12 @@
   },
   "entity": {
     "sensor": {
-      "cycles": { "name": "Cycles" },
-      "runtime": { "name": "Temps de fonctionnement" },
+      "cycles": {
+        "name": "Cycles"
+      },
+      "runtime": {
+        "name": "Temps de fonctionnement"
+      },
       "task_status": {
         "name": "{task}",
         "state": {
@@ -146,17 +150,31 @@
           "overdue": "À faire"
         }
       },
-      "task_progress": { "name": "Progression {task}" },
-      "task_last_service": { "name": "Dernier entretien {task}" }
+      "task_progress": {
+        "name": "Progression {task}"
+      },
+      "task_last_service": {
+        "name": "Dernier entretien {task}"
+      }
     },
     "binary_sensor": {
-      "maintenance_required": { "name": "Entretien requis" },
-      "cycle_running": { "name": "Cycle en cours" },
-      "task_due": { "name": "{task} dû" }
+      "maintenance_required": {
+        "name": "Entretien requis"
+      },
+      "cycle_running": {
+        "name": "Cycle en cours"
+      },
+      "task_due": {
+        "name": "{task} dû"
+      }
     },
     "button": {
-      "register_cycle": { "name": "Enregistrer un cycle" },
-      "mark_serviced": { "name": "{task} effectué" }
+      "register_cycle": {
+        "name": "Enregistrer un cycle"
+      },
+      "mark_serviced": {
+        "name": "{task} effectué"
+      }
     }
   },
   "services": {
@@ -198,6 +216,9 @@
   "exceptions": {
     "wrong_target": {
       "message": "L'action {service} ne s'applique pas à {entity_id}. Ciblez plutôt l'entité « {expected} » de l'appareil."
+    },
+    "invalid_service": {
+      "message": "Indiquez une date passée ou actuelle et un coût positif ou nul."
     }
   }
 }
