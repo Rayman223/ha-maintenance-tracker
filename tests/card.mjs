@@ -49,6 +49,24 @@ test("calendar uses the configured timezone at month boundaries", () => {
 });
 
 
+test("editing uses the registered update service and stable reference", async () => {
+  const card = new Card();
+  const calls = [];
+  card._hass = { callService: (...args) => calls.push(args) };
+  card.readTask = () => ({ name: "New name", limit_days: 30 });
+  card.close = (saved) => assert.equal(saved, true);
+  context.FormData = class {};
+  await card.taskSubmit({ dataset: { kind: "edit", id: "dryer_filter" } });
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    [
+      "appliance_care",
+      "update_task",
+      { task: "dryer_filter", name: "New name", limit_days: 30 },
+    ],
+  ]);
+});
+
+
 test("only task sensors can be actionable and statuses are plain text", () => {
   const card = new Card();
   const id = "sensor.counter";
