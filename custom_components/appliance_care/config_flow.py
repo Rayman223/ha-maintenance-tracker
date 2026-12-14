@@ -183,6 +183,8 @@ def _task_schema(defaults: dict[str, Any]) -> vol.Schema:
 
 def _validate_task(user_input: dict[str, Any]) -> dict[str, str]:
     """Reject a task that would never become due."""
+    if not 1 <= len(user_input.get(CONF_NAME, "").strip()) <= 150:
+        return {"base": "no_name"}
     if any(
         not float(user_input.get(key, 0)).is_integer()
         for key in (CONF_LIMIT_CYCLES, CONF_LIMIT_DAYS)
@@ -210,6 +212,9 @@ class MaintenanceTrackerConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Name the appliance and pick how its cycles are counted."""
         if user_input is not None:
+            user_input[CONF_NAME] = user_input[CONF_NAME].strip()
+            if not 1 <= len(user_input[CONF_NAME]) <= 150:
+                return self.async_abort(reason="no_name")
             self._async_abort_entries_match({CONF_NAME: user_input[CONF_NAME]})
             self._appliance = user_input
             if user_input[CONF_DETECTION_MODE] == DETECTION_MODE_NONE:
@@ -236,6 +241,14 @@ class MaintenanceTrackerConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=_detection_schema(
                 self._appliance[CONF_DETECTION_MODE], self._appliance
             ),
+        )
+
+    async def async_step_import(self, user_input):
+        """Create an appliance and its selected tasks in one operation."""
+        config = user_input["config"]
+        self._async_abort_entries_match({CONF_NAME: config[CONF_NAME]})
+        return self.async_create_entry(
+            title=config[CONF_NAME], data=config, subentries=user_input["subentries"]
         )
 
     def _async_create(self) -> ConfigFlowResult:
@@ -338,7 +351,7 @@ class MaintenanceTaskSubentryFlow(ConfigSubentryFlow):
                     self._get_entry(),
                     subentry,
                     title=user_input[CONF_NAME],
-                    data=user_input,
+                    data={**subentry.data, **user_input},
                 )
 
         return self.async_show_form(

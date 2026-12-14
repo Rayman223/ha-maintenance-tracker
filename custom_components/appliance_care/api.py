@@ -1,0 +1,341 @@
+"""Management commands for Appliance Care dashboards and automations."""
+
+from types import MappingProxyType
+
+import voluptuous as vol
+from homeassistant.auth.permissions.const import POLICY_CONTROL
+from homeassistant.components import websocket_api
+from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntryState, ConfigSubentry
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+)
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.service import async_register_admin_service
+from homeassistant.util import dt as dt_util
+from homeassistant.util import slugify
+
+from .const import DOMAIN
+
+
+def invalid():
+    """Report a localized configuration error."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN, translation_key="invalid_task"
+    )
+
+
+def past_date(value):
+    """Use Home Assistant local time for date-only values."""
+    parsed = cv.date(value)
+    if parsed > dt_util.now().date():
+        raise vol.Invalid("future date")
+    return parsed.isoformat()
+
+
+TEXT = vol.All(str, str.strip, vol.Length(min=1, max=150))
+NUMBER = vol.All(vol.Coerce(float), vol.Range(min=0, max=1000000))
+
+
+def whole_limit(value):
+    """Do not truncate fractional day or cycle limits on import or update."""
+    amount = NUMBER(value)
+    if not amount.is_integer():
+        raise vol.Invalid("expected a whole number")
+    return int(amount)
+
+
+FIELDS = {
+    vol.Optional("name"): TEXT,
+    vol.Optional("category"): str,
+    vol.Optional("instructions"): str,
+    vol.Optional("icon"): cv.icon,
+    vol.Optional("limit_cycles"): whole_limit,
+    vol.Optional("limit_hours"): NUMBER,
+    vol.Optional("limit_days"): whole_limit,
+    vol.Optional("warn_ratio"): vol.All(vol.Coerce(int), vol.Range(min=50, max=100)),
+    vol.Optional("warn_days"): vol.Any(None, whole_limit),
+    vol.Optional("notify"): bool,
+}
+CREATE_FIELDS = {**FIELDS, vol.Optional("initial_date"): past_date}
+TASK = vol.Schema(CREATE_FIELDS)
+APPLIANCE = vol.Schema(
+    {
+        vol.Required("name"): TEXT,
+        vol.Optional("detection_mode", default="none"): vol.In(
+            ["none", "state", "threshold"]
+        ),
+        vol.Optional("source_entity"): cv.entity_id,
+        vol.Optional("power_threshold"): NUMBER,
+        vol.Optional("active_states"): [TEXT],
+        vol.Optional("min_active_duration"): NUMBER,
+        vol.Optional("idle_debounce"): NUMBER,
+    }
+)
+SETTINGS = vol.Schema(
+    {
+        vol.Optional("enabled"): bool,
+        vol.Optional("persistent"): bool,
+        vol.Optional("prealert"): bool,
+        vol.Optional("hour"): vol.Any(None, vol.All(int, vol.Range(min=0, max=23))),
+        vol.Optional("targets"): [cv.slug],
+    }
+)
+
+
+def entries(hass):
+    """Return only this integration's loaded appliances."""
+    return [
+        e
+        for e in hass.config_entries.async_entries(DOMAIN)
+        if e.state == ConfigEntryState.LOADED
+    ]
+
+
+def handle(entry, task):
+    """Use a stable handle even after renaming a task."""
+    return task.unique_id or task.subentry_id
+
+
+def validate_task(data):
+    """Reject missing names or empty limits at every management entry point."""
+    config = TASK(data)
+    if not config.get("name") or not any(
+        config.get("limit_" + key) for key in ("cycles", "hours", "days")
+    ):
+        raise invalid()
+    return config
+
+
+def new_task(hass, name, data, used):
+    """Allocate a globally unique, human-readable reference."""
+    config = validate_task(data)
+    base = slugify(name + " " + config["name"]) or "task"
+    ref = base
+    i = 1
+    while ref in used:
+        i += 1
+        ref = f"{base}_{i}"
+    used.add(ref)
+    return {
+        "title": config["name"],
+        "data": config,
+        "unique_id": ref,
+        "subentry_type": "task",
+    }
+
+
+def refs(hass):
+    """Reserve handles even for disabled appliances."""
+    return {
+        handle(e, t)
+        for e in hass.config_entries.async_entries(DOMAIN)
+        for t in e.subentries.values()
+    }
+
+
+def resolve(hass, ref):
+    """Resolve a public handle or the status sensor ID."""
+    registry = er.async_get(hass)
+    matches = []
+    for entry in entries(hass):
+        for key, task in entry.subentries.items():
+            sensor = registry.async_get_entity_id(
+                "sensor", DOMAIN, f"{entry.entry_id}_{key}_task_status"
+            )
+            if ref and ref in (sensor, key, handle(entry, task)):
+                matches.append((entry, task, sensor))
+    if len(matches) != 1:
+        raise invalid()
+    return matches[0]
+
+
+def describe(hass, entry):
+    """Resolve registry IDs without relying on localized names."""
+    registry = er.async_get(hass)
+    counter = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_cycles")
+    device = registry.async_get(counter) if counter else None
+    return {
+        "id": entry.entry_id,
+        "name": entry.title,
+        "counter": counter,
+        "device": device.device_id if device else None,
+        "settings": entry.runtime_data.reminders,
+        "tasks": [
+            {
+                "ref": handle(entry, t),
+                "config": dict(t.data),
+                "sensor": registry.async_get_entity_id(
+                    "sensor", DOMAIN, f"{entry.entry_id}_{k}_task_status"
+                ),
+            }
+            for k, t in entry.subentries.items()
+        ],
+    }
+
+
+async def create_appliance(hass, config, tasks):
+    """Create one entry with its initial tasks through the integration flow."""
+    appliance = APPLIANCE(config)
+    mode = appliance["detection_mode"]
+    if (mode != "none" and not appliance.get("source_entity")) or (
+        mode == "state" and not appliance.get("active_states")
+    ):
+        raise invalid()
+    used = refs(hass)
+    subentries = [new_task(hass, appliance["name"], task, used) for task in tasks]
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_IMPORT},
+        data={"config": appliance, "subentries": subentries},
+    )
+    if (
+        result["type"] != "create_entry"
+        or result["result"].state != ConfigEntryState.LOADED
+    ):
+        raise invalid()
+    return result["result"]
+
+
+async def manage(hass, action, data):
+    """Share the validated mutations between admin services and WebSocket."""
+    if action == "create_task":
+        entry = next((e for e in entries(hass) if e.entry_id == data["entry_id"]), None)
+        if not entry:
+            raise invalid()
+        config = {k: v for k, v in data.items() if k != "entry_id"}
+    else:
+        entry, task, _ = resolve(hass, data["task"])
+        if action == "delete_task":
+            hass.config_entries.async_remove_subentry(entry, task.subentry_id)
+            return
+        config = {**task.data, **{k: v for k, v in data.items() if k != "task"}}
+        if action == "update_task":
+            config = validate_task(config)
+            hass.config_entries.async_update_subentry(
+                entry, task, title=config["name"], data=config
+            )
+            return
+        config.pop("initial_date", None)
+    info = new_task(hass, entry.title, config, refs(hass))
+    info["data"] = MappingProxyType(info["data"])
+    hass.config_entries.async_add_subentry(entry, ConfigSubentry(**info))
+
+
+async def query(hass, op, data):
+    """Serve the admin dashboard."""
+    if op == "list":
+        return [describe(hass, e) for e in entries(hass)]
+    if op == "create":
+        entry = await create_appliance(hass, data["config"], data["tasks"])
+        return entry.entry_id
+    entry = next((e for e in entries(hass) if e.entry_id == data["entry_id"]), None)
+    if not entry:
+        raise invalid()
+    coordinator = entry.runtime_data
+    if op == "settings":
+        options = SETTINGS(data["settings"])
+        for target in entries(hass) if data.get("all") else [entry]:
+            await target.runtime_data.async_settings(options)
+        return None
+    if op == "journal":
+        return coordinator.journal(
+            str(data.get("query", "")), max(0, int(data.get("offset", 0)))
+        )
+    if op == "statistics":
+        return coordinator.statistics(vol.In([7, 30, 365])(data["days"]))
+    raise invalid()
+
+
+@websocket_api.websocket_command(
+    {
+        "type": f"{DOMAIN}/manage",
+        vol.Required("op"): str,
+        vol.Optional("data", default=dict): dict,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def dashboard(hass, connection, msg):
+    """Require admin privileges for configuration, costs and exports."""
+    try:
+        result = await query(hass, msg["op"], msg["data"])
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        vol.Invalid,
+        HomeAssistantError,
+        OverflowError,
+    ):
+        connection.send_error(msg["id"], "invalid_data", "invalid_task")
+        return
+    connection.send_result(msg["id"], result)
+
+
+def register(hass):
+    """Install commands once per instance, resolving entries on every call."""
+    websocket_api.async_register_command(hass, dashboard)
+
+    async def admin(call):
+        if call.service == "reload":
+            for entry in entries(hass):
+                await hass.config_entries.async_reload(entry.entry_id)
+        else:
+            await manage(hass, call.service, call.data)
+
+    for name, schema in {
+        "create_task": {vol.Required("entry_id"): str, **CREATE_FIELDS},
+        "update_task": {vol.Required("task"): str, **FIELDS},
+        "duplicate_task": {vol.Required("task"): str, vol.Required("name"): TEXT},
+        "delete_task": {vol.Required("task"): str},
+        "reload": {},
+    }.items():
+        async_register_admin_service(hass, DOMAIN, name, admin, vol.Schema(schema))
+
+    async def perform(call):
+        user_id = call.context.user_id
+        user = await hass.auth.async_get_user(user_id) if user_id else None
+        targets = call.data.get("entity_id") or [call.data.get("task")]
+        resolved = [resolve(hass, ref) for ref in dict.fromkeys(targets)]
+        if user_id and any(
+            not user
+            or not sensor
+            or not user.permissions.check_entity(sensor, POLICY_CONTROL)
+            for _, _, sensor in resolved
+        ):
+            raise Unauthorized
+        for entry, task, _ in resolved:
+            if call.service == "snooze":
+                await entry.runtime_data.async_snooze(task.subentry_id)
+            else:
+                await entry.runtime_data.async_mark_serviced(
+                    task.subentry_id,
+                    **{
+                        k: v
+                        for k, v in call.data.items()
+                        if k not in ("task", "entity_id")
+                    },
+                )
+
+    target = {
+        vol.Exclusive("task", "target"): str,
+        vol.Exclusive("entity_id", "target"): cv.entity_ids,
+    }
+    hass.services.async_register(DOMAIN, "snooze", perform, vol.Schema(target))
+    hass.services.async_register(
+        DOMAIN,
+        "mark_serviced",
+        perform,
+        vol.Schema(
+            {
+                **target,
+                vol.Optional("note"): str,
+                vol.Optional("serviced_at"): cv.datetime,
+                vol.Optional("part"): str,
+                vol.Optional("cost"): NUMBER,
+            }
+        ),
+    )

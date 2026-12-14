@@ -33,6 +33,7 @@
       }
     },
     "abort": {
+      "no_name": "Saisissez un nom de 1 à 150 caractères.",
       "already_configured": "Un appareil portant ce nom existe déjà."
     }
   },
@@ -119,7 +120,8 @@
       },
       "error": {
         "whole_limits": "Utilisez des nombres entiers pour les jours et les cycles.",
-        "no_limit": "Renseignez au moins une limite, sans quoi l'entretien ne pourra jamais devenir dû."
+        "no_limit": "Renseignez au moins une limite, sans quoi l'entretien ne pourra jamais devenir dû.",
+        "no_name": "Saisissez un nom de 1 à 150 caractères."
       },
       "abort": {
         "reconfigure_successful": "Entretien mis à jour."
@@ -215,6 +217,170 @@
         "serviced_at": {
           "name": "Effectué le",
           "description": "Date et heure réelles de l'entretien. Par défaut, maintenant."
+        },
+        "task": {
+          "name": "Identifiant de l’entretien",
+          "description": "Identifiant de l’entretien."
+        },
+        "part": {
+          "name": "Pièce ou consommable",
+          "description": "Pièce ou consommable."
+        },
+        "cost": {
+          "name": "Coût",
+          "description": "Coût."
+        }
+      }
+    },
+    "create_task": {
+      "name": "Créer un entretien",
+      "description": "Créer un entretien.",
+      "fields": {
+        "entry_id": {
+          "name": "Identifiant de l’appareil",
+          "description": "Identifiant de l’appareil."
+        },
+        "name": {
+          "name": "Nom",
+          "description": "Nom."
+        },
+        "category": {
+          "name": "Catégorie",
+          "description": "Catégorie."
+        },
+        "icon": {
+          "name": "Icône",
+          "description": "Icône."
+        },
+        "instructions": {
+          "name": "Instructions",
+          "description": "Instructions."
+        },
+        "limit_cycles": {
+          "name": "Limite en cycles",
+          "description": "Limite en cycles."
+        },
+        "limit_hours": {
+          "name": "Limite en heures",
+          "description": "Limite en heures."
+        },
+        "limit_days": {
+          "name": "Limite en jours",
+          "description": "Limite en jours."
+        },
+        "warn_ratio": {
+          "name": "Préalerte (%)",
+          "description": "Préalerte (%)."
+        },
+        "warn_days": {
+          "name": "Préavis (jours)",
+          "description": "Préavis (jours)."
+        },
+        "notify": {
+          "name": "Notifications",
+          "description": "Notifications."
+        },
+        "initial_date": {
+          "name": "Date de départ",
+          "description": "Date de départ."
+        }
+      }
+    },
+    "update_task": {
+      "name": "Modifier un entretien",
+      "description": "Modifier un entretien.",
+      "fields": {
+        "task": {
+          "name": "Identifiant de l’entretien",
+          "description": "Identifiant de l’entretien."
+        },
+        "name": {
+          "name": "Nom",
+          "description": "Nom."
+        },
+        "category": {
+          "name": "Catégorie",
+          "description": "Catégorie."
+        },
+        "icon": {
+          "name": "Icône",
+          "description": "Icône."
+        },
+        "instructions": {
+          "name": "Instructions",
+          "description": "Instructions."
+        },
+        "limit_cycles": {
+          "name": "Limite en cycles",
+          "description": "Limite en cycles."
+        },
+        "limit_hours": {
+          "name": "Limite en heures",
+          "description": "Limite en heures."
+        },
+        "limit_days": {
+          "name": "Limite en jours",
+          "description": "Limite en jours."
+        },
+        "warn_ratio": {
+          "name": "Préalerte (%)",
+          "description": "Préalerte (%)."
+        },
+        "warn_days": {
+          "name": "Préavis (jours)",
+          "description": "Préavis (jours)."
+        },
+        "notify": {
+          "name": "Notifications",
+          "description": "Notifications."
+        }
+      }
+    },
+    "delete_task": {
+      "name": "Supprimer un entretien",
+      "description": "Supprimer un entretien.",
+      "fields": {
+        "task": {
+          "name": "Identifiant de l’entretien",
+          "description": "Identifiant de l’entretien."
+        }
+      }
+    },
+    "duplicate_task": {
+      "name": "Dupliquer un entretien",
+      "description": "Dupliquer un entretien.",
+      "fields": {
+        "task": {
+          "name": "Identifiant de l’entretien",
+          "description": "Identifiant de l’entretien."
+        },
+        "name": {
+          "name": "Nom",
+          "description": "Nom."
+        }
+      }
+    },
+    "reload": {
+      "name": "Recharger les appareils",
+      "description": "Recharger les appareils."
+    },
+    "add_runtime": {
+      "name": "Ajuster le temps de fonctionnement",
+      "description": "Ajuster le temps de fonctionnement.",
+      "fields": {
+        "hours": {
+          "name": "Heures",
+          "description": "Heures."
+        }
+      }
+    },
+    "snooze": {
+      "name": "Me le rappeler demain",
+      "description": "Me le rappeler demain.",
+      "fields": {
+        "task": {
+          "name": "Identifiant de l’entretien",
+          "description": "Identifiant de l’entretien."
         }
       }
     }
@@ -225,6 +391,9 @@
     },
     "invalid_service": {
       "message": "Indiquez une date passée ou actuelle et un coût positif ou nul."
+    },
+    "invalid_task": {
+      "message": "Vérifiez l’appareil, l’entretien et les limites."
     }
   }
 }

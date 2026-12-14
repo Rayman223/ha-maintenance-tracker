@@ -52,6 +52,10 @@ class MaintenanceEntity(CoordinatorEntity[MaintenanceCoordinator]):
             },
         )
 
+    async def async_add_runtime(self, hours):
+        """Reject runtime adjustments on other sensors."""
+        self._wrong_target("add_runtime", "runtime")
+
     async def async_add_cycles(self, count: int) -> None:
         """Reject the service on entities that hold no cycle counter."""
         self._wrong_target("add_cycles", "cycles")

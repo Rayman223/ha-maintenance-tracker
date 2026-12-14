@@ -48,6 +48,7 @@ from .const import (
     RECOMPUTE_INTERVAL_MINUTES,
     RUNTIME_TICK_SECONDS,
     SECONDS_PER_HOUR,
+    STATUS_DUE_SOON,
     STATUS_OVERDUE,
     STORAGE_VERSION,
     SUBENTRY_TYPE_TASK,
@@ -177,11 +178,16 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         if configured == self._state.tasks.keys():
             return False
         for subentry_id in configured - self._state.tasks.keys():
-            # A brand new task starts its clock now, at the current totals.
+            initial = self.config_entry.subentries[subentry_id].data.get("initial_date")
+            start = (
+                dt_util.as_utc(dt_util.start_of_local_day(date.fromisoformat(initial)))
+                if initial
+                else now
+            )
             self._state.tasks[subentry_id] = TaskState(
                 baseline_cycles=self._state.appliance.cycles,
                 baseline_runtime=self._state.appliance.runtime,
-                last_service=now,
+                last_service=start,
             )
 
         for subentry_id in self._state.tasks.keys() - configured:
@@ -303,6 +309,25 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 "ratio": round(ratio, 3),
             },
         )
+
+    async def async_settings(self, options):
+        """Apply and persist notification preferences."""
+        if self.reminders["prealert"] and options.get("prealert") is False:
+            for key, task in self._state.tasks.items():
+                if task.alert == STATUS_DUE_SOON:
+                    self.clear_alert(key)
+        if "targets" in options and set(self.reminders["targets"]).difference(
+            options["targets"]
+        ):
+            # Revoke buttons on devices removed from the recipient list.
+            for key, task in self._state.tasks.items():
+                if task.alert:
+                    self.clear_alert(key)
+        self.reminders.update(options)
+        if not self.reminders["persistent"]:
+            for key in self._state.tasks:
+                self._async_dismiss_notification(key)
+        await self._async_commit()
 
     def clear_alert(self, key):
         """Invalidate old buttons when completing or postponing an alert."""

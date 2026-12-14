@@ -13,7 +13,6 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import PERCENTAGE, UnitOfTime
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
@@ -21,11 +20,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_COUNT,
-    ATTR_NOTE,
-    ATTR_SERVICED_AT,
     SECONDS_PER_HOUR,
     SERVICE_ADD_CYCLES,
-    SERVICE_MARK_SERVICED,
     SERVICE_SET_CYCLES,
     STATUSES,
     SUBENTRY_TYPE_TASK,
@@ -55,12 +51,13 @@ async def async_setup_entry(
         "async_set_cycles",
     )
     platform.async_register_entity_service(
-        SERVICE_MARK_SERVICED,
+        "add_runtime",
         {
-            vol.Optional(ATTR_NOTE): cv.string,
-            vol.Optional(ATTR_SERVICED_AT): cv.datetime,
+            vol.Required("hours"): vol.All(
+                vol.Coerce(float), vol.Range(min=-1000000, max=1000000)
+            )
         },
-        "async_mark_serviced",
+        "async_add_runtime",
     )
 
     async_add_entities([CyclesSensor(coordinator), RuntimeSensor(coordinator)])
@@ -128,6 +125,10 @@ class RuntimeSensor(MaintenanceEntity, SensorEntity):
         """Return the cumulated runtime, in hours."""
         return round(self.coordinator.data.appliance.runtime / SECONDS_PER_HOUR, 3)
 
+    async def async_add_runtime(self, hours):
+        """Adjust lifetime running hours manually."""
+        await self.coordinator.async_add_runtime_hours(hours)
+
 
 class TaskStatusSensor(MaintenanceTaskEntity, SensorEntity):
     """Whether a maintenance task is due, with all its details attached."""
@@ -152,6 +153,19 @@ class TaskStatusSensor(MaintenanceTaskEntity, SensorEntity):
             progress, self.coordinator.usage_rates(), dt_util.utcnow()
         )
         return {
+            "category": self.coordinator.config_entry.subentries[
+                self._subentry_id
+            ].data.get("category", ""),
+            "instructions": self.coordinator.config_entry.subentries[
+                self._subentry_id
+            ].data.get("instructions", ""),
+            "task_icon": self.coordinator.config_entry.subentries[
+                self._subentry_id
+            ].data.get("icon", "mdi:wrench"),
+            "task_ref": self.coordinator.config_entry.subentries[
+                self._subentry_id
+            ].unique_id
+            or self._subentry_id,
             "next_due": due,
             "estimated": estimated,
             "task": self.coordinator.task_title(self._subentry_id),

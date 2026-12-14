@@ -14,7 +14,6 @@ add_cycles:
           max: 1000
           step: 1
           mode: box
-
 set_cycles:
   target:
     entity:
@@ -30,19 +29,207 @@ set_cycles:
           max: 1000000
           step: 1
           mode: box
-
 mark_serviced:
   target:
-    entity:
+    entity: &id001
       integration: appliance_care
       domain: sensor
   fields:
     note:
       required: false
-      example: Filter replaced, part #12345
+      example: Filter replaced, part
       selector:
-        text:
+        text: null
     serviced_at:
       required: false
       selector:
-        datetime:
+        datetime: null
+    task:
+      required: false
+      selector:
+        text: {}
+    part:
+      required: false
+      selector:
+        text: {}
+    cost:
+      required: false
+      selector:
+        number:
+          mode: box
+          min: 0
+          max: 1000000
+          step: 0.01
+create_task:
+  fields:
+    entry_id:
+      required: true
+      selector:
+        text: {}
+    name:
+      required: true
+      selector:
+        text: {}
+    category:
+      required: false
+      selector:
+        text: {}
+    icon:
+      required: false
+      selector:
+        icon: {}
+    instructions:
+      required: false
+      selector:
+        text: {}
+    limit_cycles:
+      required: false
+      selector:
+        number:
+          mode: box
+          min: 0
+          max: 1000000
+          step: 1
+    limit_hours:
+      required: false
+      selector:
+        number:
+          mode: box
+          min: 0
+          max: 1000000
+          step: 0.01
+    limit_days:
+      required: false
+      selector:
+        number:
+          mode: box
+          min: 0
+          max: 1000000
+          step: 1
+    warn_ratio:
+      required: false
+      selector:
+        number:
+          mode: box
+          min: 50
+          max: 100
+          step: 1
+    warn_days:
+      required: false
+      selector:
+        number:
+          mode: box
+          min: 0
+          max: 1000000
+          step: 1
+    notify:
+      required: false
+      selector:
+        boolean: {}
+    initial_date:
+      required: false
+      selector:
+        date: {}
+update_task:
+  fields:
+    task:
+      required: true
+      selector:
+        text: {}
+    name:
+      required: false
+      selector:
+        text: {}
+    category:
+      required: false
+      selector:
+        text: {}
+    icon:
+      required: false
+      selector:
+        icon: {}
+    instructions:
+      required: false
+      selector:
+        text: {}
+    limit_cycles:
+      required: false
+      selector:
+        number:
+          mode: box
+          min: 0
+          max: 1000000
+          step: 1
+    limit_hours:
+      required: false
+      selector:
+        number:
+          mode: box
+          min: 0
+          max: 1000000
+          step: 0.01
+    limit_days:
+      required: false
+      selector:
+        number:
+          mode: box
+          min: 0
+          max: 1000000
+          step: 1
+    warn_ratio:
+      required: false
+      selector:
+        number:
+          mode: box
+          min: 50
+          max: 100
+          step: 1
+    warn_days:
+      required: false
+      selector:
+        number:
+          mode: box
+          min: 0
+          max: 1000000
+          step: 1
+    notify:
+      required: false
+      selector:
+        boolean: {}
+delete_task:
+  fields:
+    task:
+      required: true
+      selector:
+        text: {}
+duplicate_task:
+  fields:
+    task:
+      required: true
+      selector:
+        text: {}
+    name:
+      required: true
+      selector:
+        text: {}
+reload: {}
+add_runtime:
+  fields:
+    hours:
+      required: true
+      selector:
+        number:
+          mode: box
+          min: -1000000
+          max: 1000000
+          step: 0.01
+  target:
+    entity: *id001
+snooze:
+  fields:
+    task:
+      required: false
+      selector:
+        text: {}
+  target:
+    entity: *id001
