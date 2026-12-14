@@ -212,8 +212,14 @@ English wording lives in `strings.json`; `translations/en.json` is generated
 from it by `scripts/build_translations.py`. Other languages, such as
 `translations/fr.json`, are written by hand.
 
-The brand icon is generated too — `python scripts/build_brand_assets.py`
-redraws `custom_components/maintenance_tracker/brand/` at both required sizes.
+To regenerate the brand icon at both required sizes, run these commands in a
+separate virtual environment. Home Assistant manages the Pillow version in the
+test environment.
+
+```bash
+python -m pip install -r requirements-brand.txt
+python scripts/build_brand_assets.py
+```
 
 ## License
 
