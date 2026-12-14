@@ -49,3 +49,98 @@ async def test_bulk_create(hass, manual_entry, setup_integration):
     )
     await hass.async_block_till_done()
     assert len(hass.config_entries.async_get_entry(entry_id).subentries) == 2
+
+
+async def test_restore_and_preview(hass, manual_entry, setup_integration):
+    """Never overwrite the source appliance when restoring a backup."""
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    await c.async_add_cycles(19)
+    await c.async_mark_serviced(next(iter(manual_entry.subentries)), part="A")
+    doc = await query(hass, "export", {})
+    request = {"document": doc, "selected": ["Restored"]}
+    assert (await query(hass, "preview", request))[0]["duplicate"]
+    doc["appliances"][0]["name"] = "Restored"
+    assert await query(hass, "restore", request) == 1
+    assert await query(hass, "restore", request) == 0
+    restored = next(
+        e.runtime_data
+        for e in hass.config_entries.async_entries(DOMAIN)
+        if e.title == "Restored"
+    )
+    assert restored.data.appliance.cycles == 19
+    assert restored.journal()["rows"][0]["part"] == "A"
+
+
+async def test_third_party_preview(hass, manual_entry, setup_integration):
+    """Read the tracker registry envelope and reject invalid dates."""
+    await setup_integration(manual_entry)
+    obj = {
+        "data": {
+            "trackers": [
+                {"title": "Filter", "lifespan_days": 20, "last_done": "2024-01-01"}
+            ]
+        }
+    }
+    result = await query(hass, "preview", {"document": obj})
+    assert result == [{"name": "General", "count": 1, "duplicate": False}]
+
+
+async def test_restore_keeps_available_ref(hass, manual_entry, setup_integration):
+    """Restoring a renamed task retains its original automation handle."""
+    await setup_integration(manual_entry)
+    doc = await query(hass, "export", {})
+    appliance = doc["appliances"][0]
+    appliance["name"] = "Other"
+    appliance["tasks"][0]["ref"] = "before_rename"
+    await query(hass, "restore", {"document": doc, "selected": ["Other"]})
+    await hass.services.async_call(
+        DOMAIN, "mark_serviced", {"task": "before_rename"}, blocking=True
+    )
+    appliance["name"] = "Another"
+    await query(hass, "restore", {"document": doc, "selected": ["Another"]})
+    listing = await query(hass, "list", {})
+    assert sum(t["ref"] == "before_rename" for e in listing for t in e["tasks"]) == 1
+
+
+async def test_restore_validates_all_first(hass, manual_entry, setup_integration):
+    """A bad second device must not cause a partial restore."""
+    await setup_integration(manual_entry)
+    doc = await query(hass, "export", {})
+    first = doc["appliances"][0]
+    first["name"] = "First"
+    doc["appliances"].append(
+        {**first, "name": "Bad", "config": {"detection_mode": "state"}}
+    )
+    with pytest.raises(ServiceValidationError):
+        await query(hass, "restore", {"document": doc, "selected": ["First", "Bad"]})
+    assert len(await query(hass, "list", {})) == 1
+
+
+async def test_import_does_not_fire_stale_due_event(
+    hass, manual_entry, setup_integration
+):
+    """Do not announce overdue tasks before their real state is restored."""
+    await setup_integration(manual_entry)
+    doc = await query(hass, "export", {})
+    appliance = doc["appliances"][0]
+    appliance["name"] = "Restored"
+    config = appliance["tasks"][0]["config"]
+    config.update(limit_days=10, initial_date="2020-01-01")
+    events = []
+    hass.bus.async_listen("appliance_care_maintenance_due", events.append)
+    await query(hass, "restore", {"document": doc, "selected": ["Restored"]})
+    await hass.async_block_till_done()
+    assert not events
+
+
+async def test_incomplete_backup_rejected(hass, manual_entry, setup_integration):
+    """A missing counter or history cannot be silently replaced with zero."""
+    await setup_integration(manual_entry)
+    doc = await query(hass, "export", {})
+    item = doc["appliances"][0]
+    item["name"] = "Broken"
+    del item["tasks"][0]["state"]["history"]
+    with pytest.raises(ValueError, match="Incomplete task state"):
+        await query(hass, "restore", {"document": doc, "selected": ["Broken"]})
+    assert len(await query(hass, "list", {})) == 1

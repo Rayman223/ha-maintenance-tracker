@@ -17,6 +17,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
+from . import transfer
 from .const import DOMAIN
 
 
@@ -109,11 +110,11 @@ def validate_task(data):
     return config
 
 
-def new_task(hass, name, data, used):
+def new_task(name, data, used, preferred=None):
     """Allocate a globally unique, human-readable reference."""
     config = validate_task(data)
     base = slugify(name + " " + config["name"]) or "task"
-    ref = base
+    ref = preferred if preferred and preferred not in used else base
     i = 1
     while ref in used:
         i += 1
@@ -176,16 +177,25 @@ def describe(hass, entry):
     }
 
 
-async def create_appliance(hass, config, tasks):
-    """Create one entry with its initial tasks through the integration flow."""
+def validate_appliance(config):
+    """Validate detection prerequisites before starting an import."""
     appliance = APPLIANCE(config)
     mode = appliance["detection_mode"]
     if (mode != "none" and not appliance.get("source_entity")) or (
         mode == "state" and not appliance.get("active_states")
     ):
         raise invalid()
+    return appliance
+
+
+async def create_appliance(hass, config, tasks, references=None):
+    """Create one entry with its initial tasks through the integration flow."""
+    appliance = validate_appliance(config)
     used = refs(hass)
-    subentries = [new_task(hass, appliance["name"], task, used) for task in tasks]
+    subentries = [
+        new_task(appliance["name"], task, used, references[i] if references else None)
+        for i, task in enumerate(tasks)
+    ]
     result = await hass.config_entries.flow.async_init(
         DOMAIN,
         context={"source": SOURCE_IMPORT},
@@ -219,13 +229,53 @@ async def manage(hass, action, data):
             )
             return
         config.pop("initial_date", None)
-    info = new_task(hass, entry.title, config, refs(hass))
+    info = new_task(entry.title, config, refs(hass))
     info["data"] = MappingProxyType(info["data"])
     hass.config_entries.async_add_subentry(entry, ConfigSubentry(**info))
 
 
 async def query(hass, op, data):
     """Serve the admin dashboard."""
+    if op == "export":
+        return transfer.snapshot(entries(hass))
+    if op in ("preview", "restore"):
+        items = transfer.unpack(data["document"], TEXT(data.get("group", "General")))
+        selected = vol.Schema([str])(data.get("selected", []))
+        known = {
+            name.strip().casefold()
+            for e in hass.config_entries.async_entries(DOMAIN)
+            for name in (e.title, e.data["name"])
+        }
+        prepared = []
+        preview = []
+        for item in items:
+            config = validate_appliance({**item["config"], "name": item["name"]})
+            name = config["name"].casefold()
+            duplicate = name in known
+            known.add(name)
+            tasks = [validate_task(t["config"]) for t in item["tasks"]]
+            references = [
+                cv.slug(t["ref"]) if t.get("ref") is not None else None
+                for t in item["tasks"]
+            ]
+            state, saved = transfer.parse_state(item)
+            options = SETTINGS(item.get("settings", {}))
+            preview.append(
+                {"name": config["name"], "count": len(tasks), "duplicate": duplicate}
+            )
+            if not duplicate and config["name"] in selected:
+                # The flow runs a first refresh before installing the snapshot.
+                # A stale creation date must not fire an automation at that point.
+                for task, prior in zip(tasks, saved, strict=True):
+                    if prior is not None:
+                        task.pop("initial_date", None)
+                prepared.append((config, tasks, state, saved, options, references))
+        if op == "preview":
+            return preview
+        for config, tasks, state, saved, options, references in prepared:
+            entry = await create_appliance(hass, config, tasks, references)
+            await entry.runtime_data.async_restore(state, saved, options)
+        return len(prepared)
     if op == "list":
         return [describe(hass, e) for e in entries(hass)]
     if op == "create":
@@ -263,6 +313,7 @@ async def dashboard(hass, connection, msg):
     try:
         result = await query(hass, msg["op"], msg["data"])
     except (
+        AttributeError,
         ValueError,
         TypeError,
         KeyError,
