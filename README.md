@@ -1,5 +1,7 @@
 # Appliance Care for Home Assistant
 
+<img src="custom_components/appliance_care/brand/icon.png" width="96" height="96" alt="Appliance Care icon">
+
 [Français](README.fr.md) · [Backups and imports](#backups-and-imports) · [Contributing](CONTRIBUTING.md)
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)

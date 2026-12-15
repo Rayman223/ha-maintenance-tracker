@@ -1,5 +1,7 @@
 # Appliance Care pour Home Assistant
 
+<img src="custom_components/appliance_care/brand/icon.png" width="96" height="96" alt="Icône d’Appliance Care">
+
 [English](README.md) · [Sauvegardes et imports](#sauvegardes-et-imports) · [Traductions](CONTRIBUTING.md)
 
 Suivez les entretiens de la maison selon le nombre de cycles, le temps de fonctionnement ou une date. Vous pouvez combiner ces trois critères. Le premier seuil atteint déclenche l’entretien.
