@@ -22,3 +22,5 @@ Suivre les [conditions officielles de référencement](https://www.hacs.xyz/docs
 - Créer une branche à partir du dernier `master`. Ajouter uniquement `"Rayman223/ha-maintenance-tracker"` au fichier [integration](https://github.com/hacs/default/blob/master/integration), dans l’ordre alphabétique. Valider le JSON et relire le diff.
 - Ouvrir une PR modifiable par les mainteneurs. Remplir le modèle officiel avec les liens réels vers les exécutions réussies et la release.
 - Attendre l’acceptation et l’indexation avant d’annoncer la disponibilité dans le catalogue. Le dépôt personnalisé reste utilisable pendant la revue.
+
+Le [service d’icônes du Marketplace](https://github.com/home-assistant/brands#marketplace-icons) récupère les PNG de `custom_components/appliance_care/brand/` dans la dernière release indexée du catalogue.
