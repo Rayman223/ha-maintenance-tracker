@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_loaded_integration
 
-from . import api
+from . import api, backups
 from .const import DOMAIN, PLATFORMS, STORAGE_VERSION
 from .coordinator import MaintenanceConfigEntry, MaintenanceCoordinator
 
@@ -29,6 +29,8 @@ _FRONTEND_KEY = f"{DOMAIN}_frontend_registered"
 async def async_setup(hass, config):
     """Register services before loading the first appliance."""
     api.register(hass)
+    manager = hass.data[backups.KEY] = backups.Backups(hass, api.entries)
+    await manager.load()
     return True
 
 
@@ -40,6 +42,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MaintenanceConfigEntry) 
     await coordinator.async_setup()
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    hass.data[backups.KEY].attach(entry)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 

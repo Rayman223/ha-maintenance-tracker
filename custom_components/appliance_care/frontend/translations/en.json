@@ -166,5 +166,9 @@
   "warn_ratio": "Warning threshold (%)",
   "washer": "Washing machine",
   "water": "Replace water filter",
-  "yesterday": "Yesterday"
+  "yesterday": "Yesterday",
+  "backups": "Automatic backups",
+  "backup_failed": "Backup failed. Check storage and logs.",
+  "off": "Off",
+  "keep": "Backups to keep"
 }

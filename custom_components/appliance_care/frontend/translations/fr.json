@@ -166,5 +166,9 @@
   "warn_ratio": "Seuil de préalerte (%)",
   "washer": "Lave-linge",
   "water": "Remplacer le filtre à eau",
-  "yesterday": "Hier"
+  "yesterday": "Hier",
+  "backups": "Sauvegardes automatiques",
+  "backup_failed": "Échec de sauvegarde. Vérifiez le stockage et les journaux.",
+  "off": "Désactivé",
+  "keep": "Sauvegardes à conserver"
 }

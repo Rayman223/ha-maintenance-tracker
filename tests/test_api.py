@@ -73,6 +73,28 @@ async def test_restore_and_preview(hass, manual_entry, setup_integration):
     assert restored.journal()["rows"][0]["part"] == "A"
 
 
+async def test_backups(hass, manual_entry, setup_integration, freezer):
+    """Rotate only after successful verification."""
+    from datetime import timedelta
+    from unittest.mock import patch
+
+    from custom_components.appliance_care.backups import KEY
+
+    await setup_integration(manual_entry)
+    b = hass.data[KEY]
+    await query(hass, "backups", {"days": 1, "keep": 1})
+    await b.tick(None)
+    first = b.status["files"][0]["id"]
+    freezer.tick(timedelta(days=2))
+    with patch.object(b, "_file", side_effect=OSError("disk full")):
+        await b.tick(None)
+    assert b.status["failed"]
+    assert (await b.read(first))["format"] == "appliance_care"
+    await b.tick(None)
+    assert b.status["files"][0]["id"] != first
+    assert await b._file(first).async_load() is None
+
+
 async def test_third_party_preview(hass, manual_entry, setup_integration):
     """Read the tracker registry envelope and reject invalid dates."""
     await setup_integration(manual_entry)

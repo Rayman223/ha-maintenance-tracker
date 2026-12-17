@@ -359,7 +359,9 @@ function registerCards() {
       const kind = form.dataset.kind,
         id = form.dataset.id,
         d = new FormData(form);
-      if (kind === "settings") {
+      if (kind === "backups") {
+        await this.rpc("backups",{days:+d.get("days"),keep:+d.get("keep")});
+      } else if (kind === "settings") {
         await this.rpc("settings", {
           entry_id: id,
           all: d.has("every_device"),
@@ -1050,7 +1052,7 @@ function registerCards() {
     }
     menu() {
       return this.admin
-        ? ["settings", "download", "csv", "import"]
+        ? ["settings", "backups", "download", "csv", "import"]
             .map((k) => button(k, this.t(k)))
             .join("")
         : "";
@@ -1259,6 +1261,22 @@ function registerCards() {
             );
           }
           return;
+        }
+        case "backups": {
+          if (id) {
+            const data = await this.rpc("backups",{id});
+            return download("appliance-care-"+id+".json",JSON.stringify(data),"application/json");
+          }
+          const s = await this.rpc("backups");
+          this.panel = () => `<form data-kind="backups"><h3>${this.t("backups")}</h3>
+            ${s.failed ? this.t("backup_failed") : ""}
+            <select name="days" aria-label="${this.t("backups")}">
+              ${[0,1,7,30].map(n=>option(n,n?this.unit(n,"day"):this.t("off"),s.days)).join("")}
+            </select>
+            ${this.field("keep",s.keep,"number","min=1 max=30 required")}
+            ${s.files.map(v=>button("backups",this.t("download")+" · "+this.date(v.date),v.id)).join("")}
+            ${this.submitButtons()}</form>`;
+          return this._render();
         }
         case "import":
           this.previewRows = null;
