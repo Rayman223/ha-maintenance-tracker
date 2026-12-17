@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -257,9 +258,18 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
     async def _async_update_data(self) -> MaintenanceData:
         """Recompute every task's progress and raise due notifications."""
         now = dt_util.utcnow()
+        appliance = self._state.appliance
+        if (
+            appliance.active_since
+            and appliance.cycle_runtime < self._min_active_duration
+        ):
+            # Keep live readings visible but base alerts on confirmed usage.
+            appliance = replace(
+                appliance, runtime=max(0, appliance.runtime - appliance.cycle_runtime)
+            )
         self._state.progress = {
             subentry_id: compute_progress(
-                self._state.appliance, task, self.task_limits(subentry_id), now
+                appliance, task, self.task_limits(subentry_id), now
             )
             for subentry_id, task in self._state.tasks.items()
             if subentry_id in self.config_entry.subentries
