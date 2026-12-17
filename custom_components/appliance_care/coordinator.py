@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -97,6 +98,13 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         self._store = Store[dict[str, Any]](
             hass, STORAGE_VERSION, f"{DOMAIN}.{config_entry.entry_id}"
         )
+        self._journals = [
+            Store(hass, 1, f"{DOMAIN}.{config_entry.entry_id}.journal_{slot}")
+            for slot in (0, 1)
+        ]
+        self._journal_slot = None
+        self._journal_dirty = False
+        self._write_lock = asyncio.Lock()
         self._state = MaintenanceData()
         self.reminders = dict(reminders.DEFAULTS)
         self.persistent_alerts: set[str] = set()
@@ -145,6 +153,16 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
     async def async_setup(self) -> None:
         """Load persisted state, reconcile tasks and start cycle detection."""
         stored = await self._store.async_load() or {}
+        self._journal_slot = stored.get("journal_slot")
+        if self._journal_slot is not None:
+            journal = await self._journals[self._journal_slot].async_load()
+            if journal is None or journal.keys() != stored["tasks"].keys():
+                raise ValueError("Missing or incomplete maintenance journal")
+            for key, task in stored["tasks"].items():
+                task["history"] = journal[key]
+        else:
+            # Inline histories from existing installations migrate on first save.
+            self._journal_dirty = True
         self.reminders.update(stored.get("reminders", {}))
         self.messages = await self.hass.async_add_executor_job(
             reminders.messages, self.hass.config.language
@@ -161,7 +179,8 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 for subentry_id, data in stored.get("tasks", {}).items()
             },
         )
-        if self._reconcile_tasks():
+        if self._reconcile_tasks() or self._journal_dirty:
+            self._journal_dirty = True
             await self._async_save(immediate=True)
         await self._async_restore_in_flight_cycle()
         self._async_start_detection()
@@ -231,26 +250,56 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     # -- Persistence ---------------------------------------------------------
 
-    def _as_stored(self) -> dict[str, Any]:
+    def _as_stored(self, *, compact: bool = False) -> dict[str, Any]:
         return {
+            "journal_slot": None
+            if self._journal_dirty and not compact
+            else self._journal_slot,
             "reminders": self.reminders,
             "appliance": self._state.appliance.as_dict(),
             "tasks": {
-                subentry_id: task.as_dict()
+                subentry_id: task.as_dict(
+                    include_history=self._journal_dirty and not compact
+                )
                 for subentry_id, task in self._state.tasks.items()
             },
         }
 
     async def _async_save(self, *, immediate: bool = False) -> None:
         """Persist counters, debounced unless the write must not be lost."""
-        if immediate:
-            await self._store.async_save(self._as_stored())
-        else:
-            self._store.async_delay_save(self._as_stored, _SAVE_DELAY)
+        async with self._write_lock:
+            if self._journal_dirty:
+                # The old slot remains valid until the counter snapshot switches.
+                slot = 1 if self._journal_slot == 0 else 0
+                snapshot = self._as_stored(compact=True)
+                snapshot["journal_slot"] = slot
+                journal = {key: list(t.history) for key, t in self._state.tasks.items()}
+                try:
+                    await self._journals[slot].async_save(journal)
+                    if await self._journals[slot].async_load() != journal:
+                        raise OSError("Could not save maintenance history")
+                    await self._store.async_save(snapshot)
+                    saved = await self._store.async_load()
+                    if saved is None or saved.get("journal_slot") != slot:
+                        raise OSError("Could not save maintenance counters")
+                except BaseException:
+                    self._journal_dirty = True
+                    raise
+                self._journal_slot = slot
+                self._journal_dirty = any(
+                    len(journal[k]) != len(t.history)
+                    for k, t in self._state.tasks.items()
+                )
+            elif immediate:
+                await self._store.async_save(self._as_stored())
+            else:
+                self._store.async_delay_save(self._as_stored, _SAVE_DELAY)
 
     async def async_remove_storage(self) -> None:
         """Delete persisted counters, when the appliance is removed."""
         await self._store.async_remove()
+        for journal in self._journals:
+            await journal.async_remove()
 
     # -- Refresh -------------------------------------------------------------
 
@@ -312,6 +361,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     async def async_restore(self, appliance, tasks, options):
         """Apply a validated snapshot to a newly created entry only."""
+        self._journal_dirty = True
         self._state.appliance = appliance
         self.reminders.update(options)
         for key, task in zip(self.config_entry.subentries, tasks, strict=True):
@@ -500,6 +550,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 translation_domain=DOMAIN, translation_key="invalid_service"
             )
         progress = self.data.progress[subentry_id]
+        self._journal_dirty = True
         task.history.append(
             {
                 "date": when.isoformat(),

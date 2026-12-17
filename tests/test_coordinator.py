@@ -316,6 +316,30 @@ async def test_restart_unknown_source(
     assert (state.cycles, state.runtime) == (0, 0)
 
 
+async def test_separate_journal(hass, manual_entry, setup_integration):
+    """Frequent counter writes keep the last committed journal slot."""
+    from unittest.mock import patch
+
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    key = _only_task(manual_entry)
+    await c.async_mark_serviced(key, note="Filter")
+    snapshot = await c._store.async_load()
+    slot = snapshot["journal_slot"]
+    assert "history" not in snapshot["tasks"][key]
+    await c.async_add_cycles(1)
+    await c._async_save(immediate=True)
+    assert (await c._store.async_load())["journal_slot"] == slot
+    with (
+        patch.object(type(c._store), "async_save", side_effect=OSError("interrupted")),
+        pytest.raises(OSError, match="interrupted"),
+    ):
+        await c.async_mark_serviced(key, note="Interrupted")
+    assert len((await c._journals[slot].async_load())[key]) == 1
+    await hass.config_entries.async_reload(manual_entry.entry_id)
+    assert manual_entry.runtime_data.journal()["total"] == 2
+
+
 async def test_initial_state_saved(manual_entry, setup_integration):
     """Persist the calendar baseline even without any usage."""
     await setup_integration(manual_entry)
