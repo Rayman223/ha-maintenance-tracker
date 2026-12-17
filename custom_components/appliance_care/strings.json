@@ -375,12 +375,16 @@
       }
     },
     "snooze": {
-      "name": "Remind me tomorrow",
-      "description": "Remind me tomorrow.",
+      "name": "Postpone reminder",
+      "description": "Defaults to tomorrow at 09:00.",
       "fields": {
         "task": {
           "name": "Task reference",
           "description": "Task reference."
+        },
+        "until": {
+          "name": "Until",
+          "description": "Future reminder date and time."
         }
       }
     }
@@ -394,6 +398,9 @@
     },
     "invalid_task": {
       "message": "Check the appliance, task and limits."
+    },
+    "invalid_snooze": {
+      "message": "Choose a valid future reminder time."
     }
   }
 }
