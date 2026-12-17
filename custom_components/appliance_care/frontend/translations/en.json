@@ -166,5 +166,7 @@
   "warn_ratio": "Warning threshold (%)",
   "washer": "Washing machine",
   "water": "Replace water filter",
-  "yesterday": "Yesterday"
+  "yesterday": "Yesterday",
+  "counter": "Cycle counter (cumulative sensor)",
+  "counter_reset": "Counter decreased. Save manual mode, then select the counter again."
 }

@@ -317,3 +317,7 @@ python scripts/build_brand_assets.py
 [MIT](LICENSE)
 
 [HACS release checklist](docs/HACS.md) · [Implementation plan](docs/plan/appliance-care.md)
+
+## Built-in cycle counter
+
+Select **Cycle counter** and a cumulative numeric sensor. The first valid reading sets the reference. The card displays the machine total (`counter_reading`), while the integration accumulates increases in its own cycle sensor. Each task tracks its own `cycles_since_service`. Manual cycle changes are disabled. Runtime cannot be inferred. If the total decreases (`counter_reset`), counting pauses. To resynchronize, save manual mode in the options, then select the counter again. This preserves existing progress.

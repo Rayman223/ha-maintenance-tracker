@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from homeassistant.auth.permissions.const import POLICY_CONTROL
@@ -97,6 +98,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         self._store = Store[dict[str, Any]](
             hass, STORAGE_VERSION, f"{DOMAIN}.{config_entry.entry_id}"
         )
+        self.counter_available = False
         self._state = MaintenanceData()
         self.reminders = dict(reminders.DEFAULTS)
         self.persistent_alerts: set[str] = set()
@@ -163,7 +165,18 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         )
         if self._reconcile_tasks():
             await self._async_save(immediate=True)
-        await self._async_restore_in_flight_cycle()
+        appliance = self._state.appliance
+        if self.detection_mode == "counter":
+            if appliance.active_since is not None:
+                self._discard_cycle()
+            self._read_counter(self.hass.states.get(self.source_entity_id))
+            await self._async_save()
+        else:
+            if appliance.counter_source:
+                appliance.counter_source = appliance.counter_reading = None
+                appliance.counter_reset = False
+                await self._async_save()
+            await self._async_restore_in_flight_cycle()
         self._async_start_detection()
 
     def _reconcile_tasks(self) -> bool:
@@ -321,6 +334,8 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 task.baseline_cycles = appliance.cycles
                 task.baseline_runtime = appliance.runtime
             self._state.tasks[key] = task
+        if self.detection_mode == "counter":
+            self._read_counter(self.hass.states.get(self.source_entity_id))
         await self._async_save(immediate=True)
         await self.async_refresh()
 
@@ -463,13 +478,21 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             r[1] for r in rows
         ) / count / SECONDS_PER_HOUR
 
+    def _check_manual(self) -> None:
+        if self.detection_mode == "counter":
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="read_only_counter"
+            )
+
     async def async_add_cycles(self, count: int = 1) -> None:
         """Add (or subtract) cycles to the appliance counter."""
+        self._check_manual()
         self._record_usage(cycles=count)
         await self.async_set_cycles(self._state.appliance.cycles + count)
 
     async def async_set_cycles(self, count: int) -> None:
         """Set the lifetime cycle counter to an absolute value."""
+        self._check_manual()
         self._state.appliance.cycles = max(count, 0)
         await self._async_commit()
 
@@ -619,8 +642,46 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         # It stopped while we were down: close it at the last accounted instant.
         await self._async_finish_cycle(ended_at=appliance.last_tick)
 
+    def _read_counter(self, state: Any) -> bool:
+        """Track positive deltas separately from the machine's lifetime total."""
+        appliance = self._state.appliance
+        if appliance.counter_source != self.source_entity_id:
+            appliance.counter_source = self.source_entity_id
+            appliance.counter_reading = None
+            appliance.counter_reset = False
+        was_available = self.counter_available
+        self.counter_available = False
+        if not state or appliance.counter_reset:
+            return was_available
+        try:
+            value = Decimal(state.state)
+        except InvalidOperation:
+            return was_available
+        if not value.is_finite() or not 0 <= value < 2**63 or value != int(value):
+            return was_available
+        self.counter_available = True
+        reading = int(value)
+        previous = appliance.counter_reading
+        if reading == previous:
+            return not was_available
+        if previous is not None:
+            if reading < previous:
+                # A replacement or reset needs an explicit new baseline.
+                self.counter_available = False
+                appliance.counter_reset = True
+                return True
+            delta = reading - previous
+            appliance.cycles += delta
+            self._record_usage(cycles=delta)
+        appliance.counter_reading = reading
+        return True
+
     async def _async_source_changed(self, event: Event[EventStateChangedData]) -> None:
         """React to the source entity, driving the cycle state machine."""
+        if self.detection_mode == "counter":
+            if self._read_counter(event.data["new_state"]):
+                await self._async_commit()
+            return
         active = self._is_active(event.data["new_state"])
         if active is None:
             if self._cancel_tick is not None:
