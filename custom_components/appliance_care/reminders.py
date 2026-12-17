@@ -153,13 +153,16 @@ async def send_digests(hass, appliances):
                     c.messages[p.status],
                 )
             )
-        if not lines:
-            continue
         targets = set(opts["targets"])
         if opts["persistent"]:
             targets.add(None)
         for target in targets:
             if c.digest_sent.get(target or "_local", "") >= slot:
+                continue
+            if not lines:
+                # Close empty slots too. New tasks wait for the next scheduled digest.
+                c.digest_sent[target or "_local"] = slot
+                changed.add(c)
                 continue
             groups.setdefault(target, []).append((c, slot, lines))
     for target, items in groups.items():
@@ -169,9 +172,23 @@ async def send_digests(hass, appliances):
         )
         title = items[0][0].messages["digest"]
         if target is None:
-            persistent_notification.async_create(
-                hass, message, title=title, notification_id=DOMAIN + "_digest"
-            )
+            # A later schedule must not overwrite an earlier group's report.
+            schedules = {}
+            for c, _, rows in items:
+                opts = c.reminders
+                hour = opts["hour"] if opts["hour"] is not None else 9
+                weekday = opts["weekday"] if opts["frequency"] == "weekly" else "daily"
+                schedules.setdefault((weekday, hour), []).extend(rows)
+            for (weekday, hour), rows in schedules.items():
+                persistent_notification.async_create(
+                    hass,
+                    "\n".join(
+                        f"{status} · {name} · {task}"
+                        for _, name, task, status in sorted(rows)
+                    ),
+                    title=title,
+                    notification_id=f"{DOMAIN}_digest_{weekday}_{hour}",
+                )
         else:
             if not hass.services.has_service("notify", target):
                 continue

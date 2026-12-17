@@ -500,3 +500,25 @@ async def test_manual_early_reminder_keeps_actions(
     assert token
     await coordinator.async_refresh()
     assert coordinator.data.tasks[key].token == token
+
+
+async def test_empty_digest_slot(hass, manual_entry, setup_integration, freezer):
+    """Tasks that become due after the scheduled report wait until tomorrow."""
+    from custom_components.appliance_care.reminders import send_digests
+
+    calls = []
+
+    async def receive(call):
+        calls.append(call.data["message"])
+
+    hass.services.async_register("notify", "phone", receive)
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    await c.async_settings({"frequency": "daily", "targets": ["phone"], "hour": 0})
+    await send_digests(hass, [manual_entry])
+    await c.async_add_cycles(30)
+    await send_digests(hass, [manual_entry])
+    assert not calls
+    freezer.tick(timedelta(days=1, hours=1))
+    await send_digests(hass, [manual_entry])
+    assert len(calls) == 1
