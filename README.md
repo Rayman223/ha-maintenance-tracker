@@ -288,6 +288,8 @@ runtime, since there is no way to know whether the appliance kept running.
 
 ## Contributing
 
+CI also runs the suite against Home Assistant 2025.12.0 with Python 3.13 and `requirements-minimum.txt` in a separate environment.
+
 Use Python 3.14 for the development checks, as in the GitHub Actions workflow.
 
 ```bash
