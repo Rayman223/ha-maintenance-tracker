@@ -314,7 +314,9 @@ function registerCards() {
     }
     async taskAction(action, id) {
       if (action === "later") {
-        const hours = this._config.snooze_hours || [1, 24, 72, 168];
+        const hours = Array.isArray(this._config.snooze_hours)
+          ? this._config.snooze_hours
+          : [1, 24, 72, 168];
         this.panel = () => `<form data-kind="postpone" data-id="${esc(id)}">
           <h3>${this.t("postpone")}</h3>
           <select name="duration" aria-label="${this.t("postpone")}">
