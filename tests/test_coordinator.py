@@ -496,3 +496,22 @@ async def test_manual_early_reminder_keeps_actions(
     assert token
     await coordinator.async_refresh()
     assert coordinator.data.tasks[key].token == token
+
+
+async def test_cached_calendar_live_hours(
+    hass, detecting_entry, setup_integration, source_entity, freezer
+):
+    """Reuse the date calculation but keep published usage up to date."""
+    await setup_integration(detecting_entry)
+    key = _only_task(detecting_entry)
+    await hass.services.async_call(
+        "appliance_care",
+        "update_task",
+        {"task": key, "limit_cycles": 0, "limit_days": 90},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    hass.states.async_set(source_entity, "450")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 180)
+    assert detecting_entry.runtime_data.data.progress[key].hours_since == 0.05

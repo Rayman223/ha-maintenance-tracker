@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -291,7 +292,11 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 == max(0, self._state.appliance.cycles - task.baseline_cycles)
                 and self._can_wait(old, now)
             ):
-                current[key] = old
+                # Even calendar-only sensors publish the current meter reading.
+                hours = max(0, self._state.appliance.runtime - task.baseline_runtime)
+                current[key] = replace(
+                    old, hours_since=round(hours / SECONDS_PER_HOUR, 3)
+                )
             else:
                 current[key] = compute_progress(
                     self._state.appliance, task, limits, now
