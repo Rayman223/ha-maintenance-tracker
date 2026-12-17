@@ -166,5 +166,7 @@
   "warn_ratio": "Warning threshold (%)",
   "washer": "Washing machine",
   "water": "Replace water filter",
-  "yesterday": "Yesterday"
+  "yesterday": "Yesterday",
+  "vacation_until": "Vacation until (clear to resume)",
+  "vacation_all": "Apply only vacation dates to all appliances"
 }

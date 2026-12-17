@@ -272,6 +272,8 @@ actions:
       message: "{{ trigger.event.data.appliance }} needs servicing: {{ trigger.event.data.task }}"
 ```
 
+In Notifications, pause reminders until a local date or clear it to resume early. Apply vacation dates to all devices without changing any other preferences.
+
 ## How the counters work
 
 Counters are stored **once per appliance**, as lifetime totals. Each task

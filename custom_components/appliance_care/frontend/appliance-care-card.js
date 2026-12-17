@@ -353,6 +353,8 @@ function registerCards() {
   ${this.checkbox("enabled", s.enabled, "notify")}${this.checkbox("persistent", s.persistent)}${this.checkbox("prealert", s.prealert)}
   <label>${this.t("hour")}<select name="hour">${option("", this.t("instant"))}${Array.from({ length: 24 }, (_, i) => option(i, String(i).padStart(2, "0") + ":00", s.hour)).join("")}</select></label>
   <fieldset><legend>${this.t("targets")}</legend>${targets.map((k) => `<label><input type="checkbox" name="targets" value="${esc(k)}" ${s.targets.includes(k) ? "checked" : ""}>${esc(k)}</label>`).join("")}</fieldset>
+  ${this.field("vacation_until",s.vacation_until || "","date")}
+  ${button("vacation_all",this.t("vacation_all"))}
   ${this.checkbox("every_device", false)}${this.submitButtons()}</form>`;
     }
     async taskSubmit(form) {
@@ -365,6 +367,7 @@ function registerCards() {
           all: d.has("every_device"),
           settings: {
             enabled: d.has("enabled"),
+            vacation_until: d.get("vacation_until") || null,
             persistent: d.has("persistent"),
             prealert: d.has("prealert"),
             hour: d.get("hour") === "" ? null : +d.get("hour"),
@@ -1207,6 +1210,12 @@ function registerCards() {
         case "page":
           this.offset += Number(id);
           return this.details();
+        case "vacation_all": {
+          const until = this.shadowRoot.querySelector("[name=vacation_until]").value;
+          await this.rpc("settings",{entry_id:this.settingsEntry.id,all:true,
+            settings:{vacation_until:until || null}});
+          return this.close(true);
+        }
         case "month":
           this.month += Number(id);
           break;

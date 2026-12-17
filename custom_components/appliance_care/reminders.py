@@ -13,6 +13,7 @@ from .const import DOMAIN, STATUS_DUE_SOON, STATUS_OK, STATUS_OVERDUE
 
 DEFAULTS = {
     "enabled": True,
+    "vacation_until": None,
     "persistent": True,
     "hour": None,
     "targets": [],
@@ -54,6 +55,8 @@ async def deliver(coordinator, key, progress, task):
     elif not task.alert and options["hour"] is not None and now.hour < options["hour"]:
         return changed
 
+    if coordinator.vacation_active:
+        return changed
     if not task.token:
         task.snooze_until = None
         task.alert = stage

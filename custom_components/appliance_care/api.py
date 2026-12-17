@@ -78,6 +78,9 @@ APPLIANCE = vol.Schema(
 SETTINGS = vol.Schema(
     {
         vol.Optional("enabled"): bool,
+        vol.Optional("vacation_until"): vol.Any(
+            None, vol.All(cv.date, lambda d: d.isoformat())
+        ),
         vol.Optional("persistent"): bool,
         vol.Optional("prealert"): bool,
         vol.Optional("hour"): vol.Any(None, vol.All(int, vol.Range(min=0, max=23))),

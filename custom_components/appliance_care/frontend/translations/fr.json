@@ -166,5 +166,7 @@
   "warn_ratio": "Seuil de préalerte (%)",
   "washer": "Lave-linge",
   "water": "Remplacer le filtre à eau",
-  "yesterday": "Hier"
+  "yesterday": "Hier",
+  "vacation_until": "Vacances jusqu’au (effacer pour reprendre)",
+  "vacation_all": "Appliquer uniquement les vacances à tous les appareils"
 }

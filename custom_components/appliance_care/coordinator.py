@@ -265,10 +265,20 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             if subentry_id in self.config_entry.subentries
         }
         changed = self._async_handle_due_tasks()
+        resuming = self.reminders.get("vacation_until") and not self.vacation_active
         for key, progress in self._state.progress.items():
+            task = self._state.tasks[key]
+            prior = task.token
             changed |= await reminders.deliver(
                 self, key, progress, self._state.tasks[key]
             )
+            if resuming and task.token and not prior:
+                # Spread pending notifications over successive refreshes.
+                break
+        else:
+            if resuming:
+                self.reminders["vacation_until"] = None
+                changed = True
         if changed:
             # Remember that the alert was raised, so a restart does not repeat it.
             await self._async_save()
@@ -324,6 +334,12 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         await self._async_save(immediate=True)
         await self.async_refresh()
 
+    @property
+    def vacation_active(self) -> bool:
+        """Pause delivery up to the start of the selected local day."""
+        until = self.reminders.get("vacation_until")
+        return bool(until and dt_util.now().date() < date.fromisoformat(until))
+
     async def async_settings(self, options):
         """Apply and persist notification preferences."""
         if self.reminders["prealert"] and options.get("prealert") is False:
@@ -338,6 +354,10 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 if task.alert:
                     self.clear_alert(key)
         self.reminders.update(options)
+        if self.vacation_active:
+            for key, task in self._state.tasks.items():
+                if task.alert:
+                    self.clear_alert(key)
         if not self.reminders["persistent"]:
             for key in self._state.tasks:
                 self._async_dismiss_notification(key)
