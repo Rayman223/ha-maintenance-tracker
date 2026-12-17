@@ -266,6 +266,9 @@ async def manage(hass, action, data):
 
 async def query(hass, op, data):
     """Serve the admin dashboard."""
+    if op == "comparisons":
+        period = vol.In(["monthly", "yearly"])(data["period"])
+        return [e.runtime_data.comparisons(period == "yearly") for e in entries(hass)]
     if op == "export":
         return transfer.snapshot(entries(hass))
     if op in ("preview", "restore"):

@@ -34,6 +34,7 @@ Choisissez plusieurs **Entretiens suggérés** ou saisissez un nom. Pour nettoye
 - **Autres actions** permet de modifier, dupliquer ou supprimer une tâche. La suppression efface également son historique. Exportez d’abord une sauvegarde si vous souhaitez le conserver.
 - **Notifications** permet de choisir les préalertes, l’heure locale, les notifications persistantes et les téléphones. Le report décale le rappel au lendemain à 9 h.
 - **Calendrier** distingue les dates prévues des estimations. Les prévisions d’usage nécessitent au moins sept jours de suivi. Une entité calendrier est également disponible par appareil.
+- Les statistiques du gestionnaire global comparent le mois ou l’année en cours à la période précédente jusqu’au jour équivalent. Les dates affichées indiquent la période couverte. Les jours déjà purgés ne peuvent pas être reconstruits.
 - **Historique** permet de rechercher une intervention. **Statistiques** regroupe les cycles, les heures, les interventions et les dépenses sur 7, 30 ou 365 jours. Seuls les montants dans la devise actuelle de Home Assistant sont additionnés.
 
 ## Sauvegardes et imports

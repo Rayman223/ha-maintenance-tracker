@@ -166,5 +166,8 @@
   "warn_ratio": "Warning threshold (%)",
   "washer": "Washing machine",
   "water": "Replace water filter",
-  "yesterday": "Yesterday"
+  "yesterday": "Yesterday",
+  "monthly": "All devices by month",
+  "yearly": "All devices by year",
+  "partial": "Incomplete tracking"
 }

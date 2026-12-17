@@ -166,5 +166,8 @@
   "warn_ratio": "Seuil de préalerte (%)",
   "washer": "Lave-linge",
   "water": "Remplacer le filtre à eau",
-  "yesterday": "Hier"
+  "yesterday": "Hier",
+  "monthly": "Tous les appareils par mois",
+  "yearly": "Tous les appareils par année",
+  "partial": "Suivi incomplet"
 }

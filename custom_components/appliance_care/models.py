@@ -61,6 +61,9 @@ class ApplianceState:
     """Last instant runtime was accounted for; end of cycle on restart."""
 
     daily: dict[str, list[float]] = field(default_factory=dict)
+    retained_since: str = field(
+        default_factory=lambda: dt_util.now().date().isoformat()
+    )
     tracking_since: str = field(
         default_factory=lambda: dt_util.now().date().isoformat()
     )
@@ -72,6 +75,8 @@ class ApplianceState:
         """Restore from storage."""
         return cls(
             daily=dict(data.get("daily", {})),
+            retained_since=data.get("retained_since")
+            or (dt_util.now().date() - timedelta(days=365)).isoformat(),
             tracking_since=data.get("tracking_since")
             or dt_util.now().date().isoformat(),
             cycles=int(data.get("cycles", 0)),
@@ -85,6 +90,7 @@ class ApplianceState:
         """Serialise for storage."""
         return {
             "daily": self.daily,
+            "retained_since": self.retained_since,
             "tracking_since": self.tracking_since,
             "cycles": self.cycles,
             "runtime": self.runtime,

@@ -184,6 +184,29 @@ async def test_incomplete_backup_rejected(hass, manual_entry, setup_integration)
     assert len(await query(hass, "list", {})) == 1
 
 
+async def test_comparisons(hass, manual_entry, setup_integration, freezer):
+    """Clamp leap day and exclude other currencies from totals."""
+    from datetime import date
+
+    from homeassistant.util import dt as dt_util
+
+    freezer.move_to(dt_util.as_utc(dt_util.start_of_local_day(date(2024, 2, 29))))
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    await c.async_add_cycles(2)
+    key = next(iter(manual_entry.subentries))
+    await c.async_mark_serviced(key, cost=10)
+    c.data.tasks[key].history[0]["currency"] = "XXX"
+    await query(hass, "create", {"config": {"name": "Second"}, "tasks": []})
+    rows = await query(hass, "comparisons", {"period": "yearly"})
+    assert len(rows) == 2
+    current, old = next(r for r in rows if r["name"] == manual_entry.title)["periods"]
+    assert current["cost"] == 0
+    assert current["cycles"] == 2
+    assert old["end"] == "2023-02-28"
+    assert old["partial"]
+
+
 async def test_general_group_identity(hass, manual_entry, setup_integration):
     """The group survives a rename, a reload and a portable backup."""
     await setup_integration(manual_entry)

@@ -114,6 +114,7 @@ def parse_state(item):
     positive(state.runtime)
     positive(state.cycles)
     date.fromisoformat(state.tracking_since)
+    date.fromisoformat(state.retained_since)
     for day, values in state.daily.items():
         date.fromisoformat(day)
         cycles, seconds = values

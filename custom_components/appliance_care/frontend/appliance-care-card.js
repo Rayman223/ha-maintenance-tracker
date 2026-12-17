@@ -1005,9 +1005,30 @@ function registerCards() {
       });
       this._render();
     }
+    comparisons() {
+      const rows = this.result;
+      const metrics = ["cycles","hours","services","overdue","cost"];
+      const summary = (title, items) => `<article><b>${esc(title)}</b>` +
+        [0,1].map(i => {
+          const bucket=items.map(d => d.periods[i]);
+          const categories=Object.create(null);
+          for (const v of bucket) for (const [k,c] of Object.entries(v.categories))
+            categories[k]=(categories[k]||0)+c;
+          return `<small>${esc(bucket[0].start)} — ${esc(bucket[0].end)}
+            ${bucket.some(v=>v.partial) ? this.t("partial") : ""}</small>` +
+            metrics.map(k => {
+              const sum=bucket.reduce((n,r)=>n+r[k],0);
+              return `<p>${this.t(k)} · ${k==="cost" ? this.money(sum) : sum.toLocaleString(this.locale,{maximumFractionDigits:2})}</p>`;
+            }).join("") + Object.entries(categories).map(([k,v]) =>
+              `<small>${esc(k||this.t("general"))} · ${this.money(v)}</small>`).join("");
+        }).join("") + "</article>";
+      return button("tab",this.t("back"),"statistics") +
+        (rows.length ? summary(this.t("all"),rows) + rows.map(d=>summary(d.name,[d])).join("") : this.t("empty"));
+    }
     detailsView() {
       const r = this.result;
       if (!r) return this.t("empty");
+      if (this.tab==="comparisons") return this.comparisons();
       const selector = `<select data-view="appliance" aria-label="${this.t("appliance")}">${this.catalog
         .filter((a) => !this._config.device || a.device === this._config.device)
         .map((a) => option(a.id, a.name, this.appliance))
@@ -1030,7 +1051,9 @@ function registerCards() {
           groups[k] = (groups[k] || 0) + v;
       return (
         selector +
-        `<div class="line">${[7, 30, 365].map((d) => button("period", this.unit(d, "day"), d, this.period === d ? "active" : "")).join("")}</div>` +
+          (this._config.device || this._config.entities?.length ? "" :
+            button("compare",this.t("monthly"),"monthly")+button("compare",this.t("yearly"),"yearly")) +
+          `<div class="line">${[7, 30, 365].map((d) => button("period", this.unit(d, "day"), d, this.period === d ? "active" : "")).join("")}</div>` +
         ["cycles", "hours", "services", "overdue", "cost"]
           .map((k) => {
             const values = r.map((v) => v[k]),
@@ -1197,6 +1220,10 @@ function registerCards() {
           this.offset = 0;
           this.result = null;
           if (["statistics", "journal"].includes(id)) return this.details();
+          break;
+        case "compare":
+          this.result = await this.rpc("comparisons",{period:id});
+          this.tab="comparisons";
           break;
         case "period":
           this.period = +id;

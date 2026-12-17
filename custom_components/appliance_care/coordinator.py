@@ -403,7 +403,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         key = today.isoformat()
         prev = daily.get(key, [0, 0])
         daily[key] = [max(0, prev[0] + cycles), max(0, prev[1] + seconds)]
-        cutoff = (today - timedelta(days=365)).isoformat()
+        cutoff = (today - timedelta(days=3 * 366)).isoformat()
         for old in list(daily):
             if old < cutoff:
                 del daily[old]
@@ -447,6 +447,46 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                             groups.get(category, 0) + row["cost"], 2
                         )
         return list(result.values())
+
+    def comparisons(self, yearly: bool):
+        """Compare local calendar periods through the same day of each."""
+        import calendar
+
+        today = dt_util.now().date()
+        start = today.replace(day=1, month=1 if yearly else today.month)
+        prior = (start - timedelta(days=1)).replace(
+            day=1, month=1 if yearly else (start - timedelta(days=1)).month
+        )
+        month = today.month if yearly else prior.month
+        end = prior.replace(
+            month=month, day=min(today.day, calendar.monthrange(prior.year, month)[1])
+        )
+        rows = self.statistics((today - prior).days + 1)
+        tracked = date.fromisoformat(self._state.appliance.tracking_since)
+        tracked = max(tracked, date.fromisoformat(self._state.appliance.retained_since))
+        periods = []
+        for first, last in ((start, today), (prior, end)):
+            window = [
+                r for r in rows if first.isoformat() <= r["date"] <= last.isoformat()
+            ]
+            totals = {
+                k: round(sum(r[k] for r in window), 4)
+                for k in ("cycles", "hours", "cost", "services", "overdue")
+            }
+            categories = {}
+            for row in window:
+                for category, cost in row["categories"].items():
+                    categories[category] = round(categories.get(category, 0) + cost, 2)
+            periods.append(
+                {
+                    **totals,
+                    "categories": categories,
+                    "start": first.isoformat(),
+                    "end": last.isoformat(),
+                    "partial": tracked > first,
+                }
+            )
+        return {"name": self.config_entry.title, "periods": periods}
 
     def usage_rates(self) -> tuple[float, float]:
         """Estimate per-day usage over the last 30 observed calendar days."""
