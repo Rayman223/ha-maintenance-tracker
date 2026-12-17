@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import vm from "node:vm";
+
 const tags = new Map();
-const context = {
+const context = globalThis;
+Object.assign(context, {
   HTMLElement: class {},
   window: {},
   customElements: {
@@ -11,14 +12,8 @@ const context = {
     define: (key, value) => tags.set(key, value),
   },
   Intl,
-};
-vm.runInNewContext(
-  readFileSync(
-    "custom_components/appliance_care/frontend/appliance-care-card.js",
-    "utf8",
-  ),
-  context,
-);
+});
+await import("../custom_components/appliance_care/frontend/appliance-care-card.js");
 const Card = tags.get("appliance-care-card");
 test("global counter is never inferred from the most urgent appliance", () => {
   const card = new Card();
@@ -285,4 +280,12 @@ test("an unmarked namesake is linked only by explicit selection", async () => {
   assert.equal(calls[1][0], "batch");
   assert.equal(calls[1][1].entry_id, "legacy");
   assert.equal(calls[1][1].general, true);
+});
+
+test("editor and manager load through the same module graph", () => {
+  const Editor = tags.get("appliance-care-card-editor");
+  const editor = new Editor();
+  editor.setConfig({ mode: "compact" });
+  assert.equal(editor.config.mode, "compact");
+  assert.equal(typeof Card.prototype.templates, "function");
 });

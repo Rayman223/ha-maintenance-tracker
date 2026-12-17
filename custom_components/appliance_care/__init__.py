@@ -121,6 +121,9 @@ async def _async_register_frontend(hass: HomeAssistant) -> None:
             [
                 StaticPathConfig(CARD_URL, str(card_path)),
                 StaticPathConfig(
+                    f"/{DOMAIN}/modules", str(card_path.parent / "modules")
+                ),
+                StaticPathConfig(
                     f"/{DOMAIN}/translations", str(card_path.parent / "translations")
                 ),
             ]
