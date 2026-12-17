@@ -286,3 +286,13 @@ test("an unmarked namesake is linked only by explicit selection", async () => {
   assert.equal(calls[1][1].entry_id, "legacy");
   assert.equal(calls[1][1].general, true);
 });
+
+
+test("new tasks cannot target archived appliances", () => {
+  const c = new Card();
+  c.catalog = [{id:"old",name:"Washer",archived:true,can_link_general:true},
+    {id:"group",name:"Retired",archived:true,general:true}];
+  const html = c.groupOptions(c.catalog);
+  assert.doesNotMatch(html, /Washer|Retired|value="general"/);
+  assert.match(html, /value="new"/);
+});

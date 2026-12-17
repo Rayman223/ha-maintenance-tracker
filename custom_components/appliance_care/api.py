@@ -198,7 +198,8 @@ def describe(hass, entry):
         "tasks": [
             {
                 "key": k,
-                "archived": entry.runtime_data.data.tasks[k].archived,
+                "archived": k in entry.runtime_data.data.tasks
+                and entry.runtime_data.data.tasks[k].archived,
                 "ref": handle(entry, t),
                 "config": dict(t.data),
                 "sensor": registry.async_get_entity_id(

@@ -110,6 +110,8 @@ RECORD = vol.Schema(
 
 def parse_state(item):
     """Validate all records before creating the first appliance."""
+    if not isinstance(item.get("state", {}).get("archived", False), bool):
+        raise ValueError("Invalid appliance archive flag")
     state = ApplianceState.from_dict(item.get("state", {}))
     positive(state.runtime)
     positive(state.cycles)
@@ -127,6 +129,8 @@ def parse_state(item):
         if not raw:
             tasks.append(None)
             continue
+        if not isinstance(raw.get("archived", False), bool):
+            raise ValueError("Invalid task archive flag")
         saved = TaskState.from_dict(raw)
         saved.token = saved.alert = ""
         saved.sent_targets.clear()

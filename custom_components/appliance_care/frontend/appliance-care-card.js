@@ -611,8 +611,8 @@ function registerCards() {
     }
     groupOptions(list) {
       const group = this.catalog.find((a) => a.general);
-      const devices = list.filter((a) => !a.general);
-      const candidates = this.catalog.filter((a) => a.can_link_general);
+      const devices = list.filter((a) => !a.general && !a.archived);
+      const candidates = this.catalog.filter((a) => a.can_link_general && !a.archived);
       const label = group
         ? group.name === this.t("general")
           ? this.t("general")
@@ -628,7 +628,7 @@ function registerCards() {
           : "";
       return `<label>${this.t("new_hint")}<select name="entry">
         ${devices.map((a) => option(a.id, a.name)).join("")}
-        ${option(group?.id || "general", label)}
+        ${group?.archived ? "" : option(group?.id || "general", label)}
         ${option("new", this.t("new_device"))}
       </select></label>${choose}`;
     }

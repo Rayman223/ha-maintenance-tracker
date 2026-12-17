@@ -308,3 +308,20 @@ async def test_tracker_group_across_languages(hass, manual_entry, setup_integrat
     request.update(group="General", selected=["General"])
     assert (await query(hass, "preview", request))[0]["duplicate"]
     assert await query(hass, "restore", request) == 0
+
+
+async def test_archive_validation(hass, manual_entry, setup_integration):
+    """Do not hide tasks on an ambiguous archive flag or break pending reloads."""
+    from custom_components.appliance_care.transfer import parse_state
+
+    await setup_integration(manual_entry)
+    item = (await query(hass, "export", {}))["appliances"][0]
+    item["tasks"][0]["state"]["archived"] = "false"
+    with pytest.raises(ValueError, match="archive flag"):
+        parse_state(item)
+    tasks = manual_entry.runtime_data.data.tasks
+    key, task = tasks.popitem()
+    try:
+        assert not (await query(hass, "list", {}))[0]["tasks"][0]["archived"]
+    finally:
+        tasks[key] = task
