@@ -7,6 +7,7 @@
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 [![Validate](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/validate.yml/badge.svg)](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/validate.yml)
 [![Lint & Tests](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/tests.yml/badge.svg)](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/tests.yml)
+[![Home Assistant compatibility](https://github.com/Rayman223/ha-maintenance-tracker/actions/workflows/compatibility.yml/badge.svg?branch=main)](https://github.com/Rayman223/ha-maintenance-tracker/actions/workflows/compatibility.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Track when your appliances need servicing — by **usage count**, **runtime hours**
@@ -287,6 +288,8 @@ appliance finished in the meantime. Downtime itself is never credited as
 runtime, since there is no way to know whether the appliance kept running.
 
 ## Contributing
+
+See the [Home Assistant compatibility checks](CONTRIBUTING.md#home-assistant-compatibility) for the release matrix and upgrade tests.
 
 Use Python 3.14 for the development checks, as in the GitHub Actions workflow.
 

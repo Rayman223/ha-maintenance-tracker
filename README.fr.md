@@ -4,13 +4,15 @@
 
 [English](README.md) · [Sauvegardes et imports](#sauvegardes-et-imports) · [Traductions](CONTRIBUTING.md)
 
+[![Compatibilité Home Assistant](https://github.com/Rayman223/ha-maintenance-tracker/actions/workflows/compatibility.yml/badge.svg?branch=main)](https://github.com/Rayman223/ha-maintenance-tracker/actions/workflows/compatibility.yml)
+
 Suivez les entretiens de la maison selon le nombre de cycles, le temps de fonctionnement ou une date. Vous pouvez combiner ces trois critères. Le premier seuil atteint déclenche l’entretien.
 
 > **Préversion 0.2.0-beta.1** · Utilisez une installation neuve d’Appliance Care pour vos essais.
 
 ## Installation
 
-Home Assistant **2025.12.0** ou supérieur est requis. La carte est incluse.
+Home Assistant **2025.12.0** ou supérieur est requis. La carte est incluse. Le [contrôle de compatibilité](CONTRIBUTING.md#home-assistant-compatibility) vérifie la migration depuis la version mensuelle précédente et le fonctionnement de la carte dans Chromium.
 
 1. Dans HACS, ouvrez le menu puis **Dépôts personnalisés**. Ajoutez `https://github.com/Rayman223/ha-maintenance-tracker` dans la catégorie **Intégration**.
 2. Téléchargez **Appliance Care** et redémarrez Home Assistant. Pour tester une branche avant sa publication, copiez le dossier `custom_components/appliance_care` de la branche dans `config/custom_components/` puis redémarrez.
