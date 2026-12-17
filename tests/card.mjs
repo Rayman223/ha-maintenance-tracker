@@ -286,3 +286,11 @@ test("an unmarked namesake is linked only by explicit selection", async () => {
   assert.equal(calls[1][1].entry_id, "legacy");
   assert.equal(calls[1][1].general, true);
 });
+
+
+test("grouping templates preserves an empty category", () => {
+  const c = new Card();
+  c.library = [{name:"Test filter",category:"",limit_days:5}];
+  assert.match(c.templates(), /Test filter/);
+  assert.equal(c.presets.at(-1).category,"");
+});

@@ -298,3 +298,22 @@ async def test_tracker_group_across_languages(hass, manual_entry, setup_integrat
     request.update(group="General", selected=["General"])
     assert (await query(hass, "preview", request))[0]["duplicate"]
     assert await query(hass, "restore", request) == 0
+
+
+async def test_template_storage_failure(hass):
+    """Prevent destructive empty replacements and false success on write failure."""
+    from unittest.mock import patch
+
+    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.helpers.storage import Store
+
+    t = {"name": "Filter", "limit_days": 30}
+    await query(hass, "templates", {"templates": [t]})
+    with pytest.raises(ServiceValidationError):
+        await query(hass, "templates", {"replace": "Filter", "templates": []})
+    with (
+        patch.object(Store, "async_save"),
+        pytest.raises(HomeAssistantError, match="write failed"),
+    ):
+        await query(hass, "templates", {"remove": "Filter"})
+    assert await query(hass, "templates", {}) == [t]

@@ -472,14 +472,14 @@ function registerCards() {
         ["limit_" + type]: n,
       }));
       for (const [i,t] of (this.library || []).entries())
-        this.presets.push({...t,key:"custom_"+i,category:t.category || this.t("general")});
+        this.presets.push({...t,key:"custom_"+i});
       return `<details><summary>${this.t("templates")}</summary><small>${this.t("template_help")}</small>${unique(
-        this.presets.map((t) => t.category),
+        this.presets.map((t) => t.category || this.t("general")),
       )
         .map(
           (c) =>
             `<h3>${esc(c)}</h3>${this.presets
-              .filter((t) => t.category === c)
+              .filter((t) => (t.category || this.t("general")) === c)
               .map(
                 (t) =>
                   `<label><input type="checkbox" name="preset" value="${t.key}"> ${icon(t.icon)} ${esc(t.name)}</label>`,

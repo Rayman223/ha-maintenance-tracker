@@ -278,6 +278,8 @@ async def templates(hass, data):
         else:
             incoming = vol.Schema([vol.Schema(FIELDS)])(data["templates"])
             if "replace" in data:
+                if len(incoming) != 1:
+                    raise invalid()
                 del items[TEXT(data["replace"]).casefold()]
             for raw in incoming:
                 config = validate_task(raw)
@@ -286,6 +288,8 @@ async def templates(hass, data):
                     raise invalid()
                 items[name] = config
         await store.async_save(items)
+        if await store.async_load() != items:
+            raise HomeAssistantError("Template storage write failed")
         return list(items.values())
 
 
