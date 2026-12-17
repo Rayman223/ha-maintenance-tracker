@@ -67,6 +67,10 @@ def test_pending_runtime():
     assert tasks[0].baseline_runtime == 35964
     again, _ = parse_state({"state": state.as_dict(), "tasks": []})
     assert again.runtime == 35964
+    item["state"]["runtime"] = 20
+    corrected, records = parse_state(item)
+    assert corrected.runtime == 0
+    assert records[0].baseline_runtime == 0
 
 
 async def test_restore_and_preview(hass, manual_entry, setup_integration):

@@ -121,9 +121,9 @@ def parse_state(item):
         positive(seconds)
     if state.active_since is not None:
         pending = positive(state.cycle_runtime)
-        if pending > state.runtime:
-            raise ValueError("Invalid pending runtime")
-        state.runtime -= pending
+        # A manual downward correction can leave less than the active duration.
+        # Apply the same floor as the coordinator when discarding a live cycle.
+        state.runtime = max(0.0, state.runtime - pending)
     state.active_since = state.last_tick = None
     state.cycle_runtime = 0
     tasks = []
