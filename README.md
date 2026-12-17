@@ -176,6 +176,8 @@ date, note, part and cost. Backdating changes the recorded date and uses current
 meter readings. A common cycle counter appears only for one device or an
 explicitly configured counter.
 
+Select **Appliance details** to inspect counters and deadlines. Administrators can also see the last five services and costs.
+
 ## Backups and imports
 
 Administrators can export a JSON backup from the manager. To restore it, choose

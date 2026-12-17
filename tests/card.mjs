@@ -286,3 +286,14 @@ test("an unmarked namesake is linked only by explicit selection", async () => {
   assert.equal(calls[1][1].entry_id, "legacy");
   assert.equal(calls[1][1].general, true);
 });
+
+
+test("device view never fetches history for non admins",async()=>{
+  const c=new Card();
+  c._hass={user:{is_admin:false},devices:{a:{name:"Washer"}},entities:{one:{device_id:"a"}},states:{}};
+  c.tasks=()=>[{entity_id:"one",attributes:{task:"Filter"}},{entity_id:"two",attributes:{task:"Other"}}];
+  c._render=()=>{};
+  await c.applianceView("a");
+  assert.match(c.panel(),/Filter/);
+  assert.doesNotMatch(c.panel(),/Other|journal/);
+});
