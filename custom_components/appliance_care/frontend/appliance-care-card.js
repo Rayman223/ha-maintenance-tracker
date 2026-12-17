@@ -718,6 +718,7 @@ function registerCards() {
       if (config.entities && !Array.isArray(config.entities))
         throw new TypeError("entities");
       this._config = { ...defaults, ...config };
+      this.preferenceKey = null;
       this.registry = null;
       this.filters = {};
       this.panel = null;
@@ -745,6 +746,7 @@ function registerCards() {
       }
 
       this._hass = hass;
+      this.loadFilters();
       this.localize(hass);
       if (this.registry !== hass.entities || !this.ids) {
         this.registry = hass.entities;
@@ -834,6 +836,39 @@ function registerCards() {
       return this.catalog.filter(
         (a) => !this._config.device || this._config.device === a.device,
       );
+    }
+    loadFilters() {
+      const user = this._hass.user?.id;
+      const key = user ? "appliance_care:" + JSON.stringify([
+        user, globalThis.location?.pathname, this._config.preference_id || this._config
+      ]) : null;
+      if (key === this.preferenceKey) return;
+      this.preferenceKey = key;
+      this.filters = {};
+      if (!key) return;
+      try {
+        const saved = JSON.parse(localStorage.getItem(key));
+        for (const k of ["device","category","priority","state","search","group"])
+          if (typeof saved?.[k] === "string") this.filters[k] = saved[k];
+      } catch { /* Storage is optional in private browsing. */ }
+    }
+    grouped(rows) {
+      const groups = new Map();
+      for (const t of rows) {
+        const id = this.device(t);
+        const area = this._hass.entities?.[t.entity_id]?.area_id ||
+          this._hass.devices?.[id]?.area_id;
+        const key = this.filters.group;
+        const label = key === "appliance" ? this.deviceName(id) :
+          key === "category" ? t.attributes.category :
+          key === "area" ? this._hass.areas?.[area]?.name :
+          key === "urgency" ? this.t(this.priority(t)) : "";
+        const group = key ? label || this.t("ungrouped") : "";
+        if (!groups.has(group)) groups.set(group, []);
+        groups.get(group).push(this.row(t));
+      }
+      return [...groups].map(([label, items]) =>
+        (label ? `<h3>${esc(label)}</h3>` : "") + items.join("")).join("");
     }
     selected(tasks) {
       const f = this.filters;
@@ -955,7 +990,9 @@ function registerCards() {
     "category",
     "category",
     tasks.map((t) => t.attributes.category),
-  )}</div>`;
+  )}
+  ${select("group", "group_by", ["appliance","category","area","urgency"], k => this.t(k))}
+  ${button("reset_filters", this.t("reset_filters"))}</div>`;
     }
     calendar(tasks) {
       const month = new Date(this.dateInput());
@@ -1058,11 +1095,20 @@ function registerCards() {
     content(tasks) {
       if (this.tab === "calendar") return this.calendar(tasks);
       if (this.tab !== "tasks" && this.admin) return this.detailsView();
+      const f = this.filters;
+      if (tasks.length && !tasks.some(isUnavailable)) {
+        if (f.device && !tasks.some(t => this.device(t) === f.device)) delete f.device;
+        if (f.category && !tasks.some(t => t.attributes.category === f.category)) delete f.category;
+      }
+      if (this.preferenceKey) {
+        try { localStorage.setItem(this.preferenceKey, JSON.stringify(f)); }
+        catch { /* The current session can still use filters. */ }
+      }
       const rows = this.selected(tasks);
       this.visibleCount = rows.length;
       return (
         this.controls(tasks) +
-        (rows.map((t) => this.row(t)).join("") ||
+        (this.grouped(rows) ||
           `<p class="muted">${this.t("empty")}</p>`) +
         this.footer(tasks) +
         `<div class="actions">${this.menu()}</div>`
@@ -1184,6 +1230,9 @@ function registerCards() {
             }),
           );
           return;
+        case "reset_filters":
+          this.filters = {};
+          break;
         case "priority":
           this.filters.state = "";
           this.filters.priority = this.filters.priority === id ? "" : id;
@@ -1314,6 +1363,7 @@ function registerCards() {
       this.form.hass = this._hass;
       this.form.data = { ...defaults, ...this.config };
       this.form.schema = [
+        { name: "preference_id", selector: { text: {} } },
         { name: "title", selector: { text: {} } },
         { name: "device", selector: { device: { integration: PLATFORM } } },
         {

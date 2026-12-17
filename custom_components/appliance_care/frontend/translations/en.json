@@ -166,5 +166,10 @@
   "warn_ratio": "Warning threshold (%)",
   "washer": "Washing machine",
   "water": "Replace water filter",
-  "yesterday": "Yesterday"
+  "yesterday": "Yesterday",
+  "group_by": "Group by",
+  "area": "Area",
+  "ungrouped": "Unassigned",
+  "reset_filters": "Clear filters",
+  "preference_id": "Card preference ID"
 }

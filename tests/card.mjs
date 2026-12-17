@@ -286,3 +286,26 @@ test("an unmarked namesake is linked only by explicit selection", async () => {
   assert.equal(calls[1][1].entry_id, "legacy");
   assert.equal(calls[1][1].general, true);
 });
+
+
+test("groups by area and isolates stored filters", () => {
+  const values = new Map();
+  context.localStorage = {getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
+  const c = new Card();
+  c._render=()=>{};
+  c.setConfig({preference_id:"a"});
+  c._hass={user:{id:"A"},entities:{},areas:{},states:{}};
+  c.loadFilters();
+  c.filters={group:"area",search:"filter"};
+  c.content([]);
+  c._hass.user.id="B";
+  c.loadFilters();
+  assert.equal(c.filters.search,undefined);
+  c._hass.user.id="A";
+  c.loadFilters();
+  assert.equal(c.filters.search,"filter");
+  c.row=()=>"test";
+  assert.match(c.grouped([{attributes:{}}]),/ungrouped/);
+  c.setConfig({preference_id:"b"});
+  assert.equal(c.filters.search,undefined);
+});
