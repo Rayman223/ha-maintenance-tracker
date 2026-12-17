@@ -344,6 +344,24 @@ async def test_history_filters_and_reload(hass, manual_entry, setup_integration)
     assert len(coordinator.journal(offset=1)["rows"]) == 1
 
 
+async def test_rates_shared(manual_entry, setup_integration, freezer):
+    """Reuse one average across 100 consumers until usage or day changes."""
+    from unittest.mock import patch
+
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    freezer.tick(timedelta(days=10))
+    with patch.object(c, "_compute_rates", wraps=c._compute_rates) as rates:
+        for _ in range(100):
+            c.usage_rates()
+        assert rates.call_count == 1
+        await c.async_add_cycles(11)
+        assert c.usage_rates() == (1, 0)
+        freezer.tick(timedelta(days=1))
+        assert c.usage_rates() == (11 / 12, 0)
+        assert rates.call_count == 3
+
+
 async def test_daily_usage(manual_entry, setup_integration, freezer):
     """Project usage only after at least seven days of observations."""
     await setup_integration(manual_entry)

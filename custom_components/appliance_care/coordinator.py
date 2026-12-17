@@ -100,6 +100,8 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         self._state = MaintenanceData()
         self.reminders = dict(reminders.DEFAULTS)
         self.persistent_alerts: set[str] = set()
+        self._rates: tuple[date, tuple[float, float]] | None = None
+        self._calendar_refresh: datetime | None = None
         self._cancel_tick: CALLBACK_TYPE | None = None
         self._cancel_idle: CALLBACK_TYPE | None = None
 
@@ -257,13 +259,44 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
     async def _async_update_data(self) -> MaintenanceData:
         """Recompute every task's progress and raise due notifications."""
         now = dt_util.utcnow()
-        self._state.progress = {
-            subentry_id: compute_progress(
-                self._state.appliance, task, self.task_limits(subentry_id), now
+        previous = self._state.progress
+        current = {}
+        runtime_only = (
+            self._cancel_tick is not None
+            and self._calendar_refresh is not None
+            and (
+                self._calendar_refresh
+                <= now
+                < self._calendar_refresh + self.update_interval
             )
-            for subentry_id, task in self._state.tasks.items()
-            if subentry_id in self.config_entry.subentries
-        }
+        )
+        if not runtime_only:
+            self._calendar_refresh = now
+        for key, task in self._state.tasks.items():
+            if key not in self.config_entry.subentries:
+                continue
+            limits = self.task_limits(key)
+            old = previous.get(key)
+            if (
+                runtime_only
+                and old
+                and limits.days
+                and not limits.cycles
+                and not limits.hours
+                and old.limits == limits
+                and old.last_service == task.last_service
+                and old.service_count == task.service_count
+                and old.last_note == task.last_note
+                and old.cycles_since
+                == max(0, self._state.appliance.cycles - task.baseline_cycles)
+                and self._can_wait(old, now)
+            ):
+                current[key] = old
+            else:
+                current[key] = compute_progress(
+                    self._state.appliance, task, limits, now
+                )
+        self._state.progress = current
         changed = self._async_handle_due_tasks()
         for key, progress in self._state.progress.items():
             changed |= await reminders.deliver(
@@ -273,6 +306,25 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             # Remember that the alert was raised, so a restart does not repeat it.
             await self._async_save()
         return self._state
+
+    @staticmethod
+    def _can_wait(progress, now):
+        """Keep minute-level precision near local warning and due boundaries."""
+        if not progress.last_service:
+            return False
+        limits = progress.limits
+        days = limits.days
+        if progress.status not in (STATUS_DUE_SOON, STATUS_OVERDUE):
+            days = (
+                days - limits.warn_days
+                if limits.warn_days is not None
+                else days * limits.warn_ratio
+            )
+        # Recompute throughout the boundary day (including DST changes).
+        return (
+            dt_util.as_local(now).date()
+            - dt_util.as_local(progress.last_service).date()
+        ).days < int(days)
 
     def _async_handle_due_tasks(self) -> bool:
         """Fire events and notifications on entering the overdue state.
@@ -312,6 +364,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     async def async_restore(self, appliance, tasks, options):
         """Apply a validated snapshot to a newly created entry only."""
+        self._rates = self._calendar_refresh = None
         self._state.appliance = appliance
         self.reminders.update(options)
         for key, task in zip(self.config_entry.subentries, tasks, strict=True):
@@ -398,6 +451,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     def _record_usage(self, cycles: int = 0, seconds: float = 0) -> None:
         """Aggregate completed cycles and explicit adjustments by local date."""
+        self._rates = None
         daily = self._state.appliance.daily
         today = dt_util.now().date()
         key = today.isoformat()
@@ -452,6 +506,12 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         """Estimate per-day usage over the last 30 observed calendar days."""
         appliance = self._state.appliance
         today = dt_util.now().date()
+        if self._rates is None or self._rates[0] != today:
+            self._rates = (today, self._compute_rates(appliance, today))
+        return self._rates[1]
+
+    @staticmethod
+    def _compute_rates(appliance, today):
         count = min(30, (today - date.fromisoformat(appliance.tracking_since)).days + 1)
         if count < 7:
             return 0, 0
