@@ -502,3 +502,30 @@ async def test_manual_early_reminder_keeps_actions(
     assert token
     await coordinator.async_refresh()
     assert coordinator.data.tasks[key].token == token
+
+
+@pytest.mark.parametrize("version", [1, 2])
+async def test_inline_storage(hass, manual_entry, setup_integration, version):
+    """Only switch to a new storage version with a complete journal."""
+    from homeassistant.helpers.storage import Store
+    from homeassistant.util import dt as dt_util
+
+    key = _only_task(manual_entry)
+    store = Store(hass, version, f"appliance_care.{manual_entry.entry_id}")
+    record = {"date": dt_util.utcnow().isoformat(), "note": "legacy"}
+    await store.async_save(
+        {"appliance": {"cycles": 9}, "tasks": {key: {"history": [record]}}}
+    )
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    snapshot = await c._store.async_load()
+    assert c._store.version > version
+    assert snapshot["appliance"]["cycles"] == 9
+    assert (await c._journals[snapshot["journal_slot"]].async_load())[key] == [record]
+    await hass.config_entries.async_reload(manual_entry.entry_id)
+    assert manual_entry.runtime_data.data.tasks[key].history == [record]
+    if version == 1:
+        await store.async_save(snapshot)
+        from custom_components.appliance_care.coordinator import JournalStore
+
+        assert await JournalStore(hass, 3, store.key).async_load() == snapshot

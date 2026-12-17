@@ -72,6 +72,36 @@ _IGNORED_STATES = {STATE_UNAVAILABLE, STATE_UNKNOWN, None}
 _SAVE_DELAY = 10
 
 
+class JournalStore(Store[dict[str, Any]]):
+    """Migrate known inline snapshots before splitting their journals."""
+
+    async def _async_migrate_func(self, old_major_version, old_minor_version, old_data):
+        """Keep legacy histories inline until the sidecar is durable."""
+        if (old_major_version, old_minor_version) not in ((1, 1), (2, 1)):
+            raise ValueError("Unsupported maintenance storage version")
+        # Early builds of this feature already wrote external journals as v1.
+        if old_major_version == 1 and old_data.get("journal_slot") is not None:
+            slot = old_data["journal_slot"]
+            if type(slot) is not int or slot not in (0, 1):
+                raise ValueError("Invalid journal slot")
+            journal = await Store(
+                self.hass, 1, f"{self.key}.journal_{slot}"
+            ).async_load()
+            if (
+                not isinstance(journal, dict)
+                or journal.keys() != old_data["tasks"].keys()
+                or any(not isinstance(rows, list) for rows in journal.values())
+            ):
+                raise ValueError("Missing or incomplete maintenance journal")
+            return old_data
+        if old_data.get("journal_slot") is not None or any(
+            not isinstance(task.get("history"), list)
+            for task in old_data["tasks"].values()
+        ):
+            raise ValueError("Expected inline maintenance journal")
+        return old_data
+
+
 class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
     """Own the appliance counters and keep every task's progress up to date.
 
@@ -95,11 +125,19 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             # no state change anywhere to trigger a refresh.
             update_interval=timedelta(minutes=RECOMPUTE_INTERVAL_MINUTES),
         )
-        self._store = Store[dict[str, Any]](
-            hass, STORAGE_VERSION, f"{DOMAIN}.{config_entry.entry_id}"
+        self._store = JournalStore(
+            hass,
+            STORAGE_VERSION,
+            f"{DOMAIN}.{config_entry.entry_id}",
+            atomic_writes=True,
         )
         self._journals = [
-            Store(hass, 1, f"{DOMAIN}.{config_entry.entry_id}.journal_{slot}")
+            Store(
+                hass,
+                1,
+                f"{DOMAIN}.{config_entry.entry_id}.journal_{slot}",
+                atomic_writes=True,
+            )
             for slot in (0, 1)
         ]
         self._journal_slot = None
@@ -155,8 +193,14 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         stored = await self._store.async_load() or {}
         self._journal_slot = stored.get("journal_slot")
         if self._journal_slot is not None:
+            if type(self._journal_slot) is not int or self._journal_slot not in (0, 1):
+                raise ValueError("Invalid journal slot")
             journal = await self._journals[self._journal_slot].async_load()
-            if journal is None or journal.keys() != stored["tasks"].keys():
+            if (
+                not isinstance(journal, dict)
+                or journal.keys() != stored["tasks"].keys()
+                or any(not isinstance(rows, list) for rows in journal.values())
+            ):
                 raise ValueError("Missing or incomplete maintenance journal")
             for key, task in stored["tasks"].items():
                 task["history"] = journal[key]
@@ -286,10 +330,9 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                     self._journal_dirty = True
                     raise
                 self._journal_slot = slot
-                self._journal_dirty = any(
-                    len(journal[k]) != len(t.history)
-                    for k, t in self._state.tasks.items()
-                )
+                self._journal_dirty = journal != {
+                    k: t.history for k, t in self._state.tasks.items()
+                }
             elif immediate:
                 await self._store.async_save(self._as_stored())
             else:
