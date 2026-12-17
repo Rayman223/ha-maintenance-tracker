@@ -38,6 +38,8 @@ Choisissez plusieurs **Entretiens suggérés** ou saisissez un nom. Pour nettoye
 
 ## Sauvegardes et imports
 
+La configuration et les sauvegardes JSON restent en version 1. Le stockage interne passe en version 2 après validation, avec remplacement atomique. Conservez une sauvegarde avant mise à jour. Une ancienne version ne peut pas relire directement le nouveau stockage.
+
 **Sauvegarde JSON** exporte tous les appareils chargés. **Importer** permet de prévisualiser puis de choisir les appareils à restaurer. Les noms déjà présents sont ignorés. **Exporter en CSV** fournit le journal pour un tableur.
 
 Les identifiants des tâches sont conservés lorsqu’ils sont disponibles. En cas de conflit, vérifiez le nouvel identifiant dans **Autres actions**. Les cycles en cours et les anciens boutons de notification sont ignorés.

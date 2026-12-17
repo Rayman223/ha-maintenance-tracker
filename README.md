@@ -178,6 +178,8 @@ explicitly configured counter.
 
 ## Backups and imports
 
+Configuration and portable backups remain at version 1. Internal storage version 2 explicitly marks inline histories. Validation precedes atomic replacement. Keep a backup before upgrading. An older installation cannot read version 2 directly.
+
 Administrators can export a JSON backup from the manager. To restore it, choose
 **Import**, preview the file and select the appliances to create. Existing names
 are skipped. A task keeps its automation reference when available. Check the

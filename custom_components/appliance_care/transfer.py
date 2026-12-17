@@ -6,7 +6,7 @@ from math import isfinite
 import voluptuous as vol
 from homeassistant.util import dt as dt_util
 
-from .const import GENERAL_GROUP_ID
+from .const import EXPORT_VERSION, GENERAL_GROUP_ID
 from .models import ApplianceState, TaskState
 
 
@@ -40,12 +40,15 @@ def snapshot(entries):
                 "state": c.data.appliance.as_dict(),
             }
         )
-    return {"version": 1, "format": "appliance_care", "appliances": result}
+    return {"version": EXPORT_VERSION, "format": "appliance_care", "appliances": result}
 
 
 def unpack(document, group):
     """Recognize only supported formats, never a full HA backup."""
-    if document.get("format") == "appliance_care" and document.get("version") == 1:
+    if document.get("format") == "appliance_care":
+        version = document.get("version")
+        if type(version) is not int or version != EXPORT_VERSION:
+            raise ValueError("Unsupported Appliance Care export version")
         items = document["appliances"]
         for item in items:
             # Missing native state would silently reset usage and service history.
