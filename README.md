@@ -272,6 +272,8 @@ actions:
       message: "{{ trigger.event.data.appliance }} needs servicing: {{ trigger.event.data.task }}"
 ```
 
+In Notifications, set a source warning delay in minutes (60 by default, 0 to disable). A stable numeric reading remains valid. The local warning clears on recovery.
+
 ## How the counters work
 
 Counters are stored **once per appliance**, as lifetime totals. Each task

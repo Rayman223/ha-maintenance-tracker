@@ -352,6 +352,7 @@ function registerCards() {
   <select name="settingsDevice">${list.map((e) => option(e.id, e.name, a.id)).join("")}</select>
   ${this.checkbox("enabled", s.enabled, "notify")}${this.checkbox("persistent", s.persistent)}${this.checkbox("prealert", s.prealert)}
   <label>${this.t("hour")}<select name="hour">${option("", this.t("instant"))}${Array.from({ length: 24 }, (_, i) => option(i, String(i).padStart(2, "0") + ":00", s.hour)).join("")}</select></label>
+  ${this.field("source_timeout",s.source_timeout ?? 60,"number","required min=0 max=525600")}
   <fieldset><legend>${this.t("targets")}</legend>${targets.map((k) => `<label><input type="checkbox" name="targets" value="${esc(k)}" ${s.targets.includes(k) ? "checked" : ""}>${esc(k)}</label>`).join("")}</fieldset>
   ${this.checkbox("every_device", false)}${this.submitButtons()}</form>`;
     }
@@ -368,6 +369,7 @@ function registerCards() {
             persistent: d.has("persistent"),
             prealert: d.has("prealert"),
             hour: d.get("hour") === "" ? null : +d.get("hour"),
+            source_timeout:Number(d.get("source_timeout")),
             targets: d.getAll("targets"),
           },
         });

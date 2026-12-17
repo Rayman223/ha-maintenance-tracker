@@ -166,5 +166,7 @@
   "warn_ratio": "Seuil de préalerte (%)",
   "washer": "Lave-linge",
   "water": "Remplacer le filtre à eau",
-  "yesterday": "Hier"
+  "yesterday": "Hier",
+  "source_warning": "Source {source} indisponible. Dernière lecture fiable le {last}.",
+  "source_timeout": "Délai d’alerte du capteur en minutes (0 désactive)"
 }

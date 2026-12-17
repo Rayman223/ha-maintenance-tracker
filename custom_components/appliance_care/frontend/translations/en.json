@@ -166,5 +166,7 @@
   "warn_ratio": "Warning threshold (%)",
   "washer": "Washing machine",
   "water": "Replace water filter",
-  "yesterday": "Yesterday"
+  "yesterday": "Yesterday",
+  "source_warning": "Source {source} unavailable. Last successful check {last}.",
+  "source_timeout": "Source warning delay in minutes (0 disables)"
 }

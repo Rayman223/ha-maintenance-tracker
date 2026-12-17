@@ -97,6 +97,11 @@ class CyclesSensor(MaintenanceEntity, SensorEntity):
         return {
             "cycle_in_progress": appliance.active_since is not None,
             "cycle_started_at": appliance.active_since,
+            "source_warning": self.coordinator.source_warning,
+            "source_missing_since": self.coordinator.source_missing_since,
+            "last_good_reading": self.coordinator.last_good_reading
+            if self.coordinator.source_missing_since
+            else None,
         }
 
     async def async_add_cycles(self, count: int) -> None:

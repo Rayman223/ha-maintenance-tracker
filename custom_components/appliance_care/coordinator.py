@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime, timedelta
+from math import isfinite
 from typing import Any
 
 from homeassistant.auth.permissions.const import POLICY_CONTROL
@@ -99,6 +100,9 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         )
         self._state = MaintenanceData()
         self.reminders = dict(reminders.DEFAULTS)
+        self.source_missing_since = None
+        self.last_good_reading = None
+        self.source_warning = False
         self.persistent_alerts: set[str] = set()
         self._cancel_tick: CALLBACK_TYPE | None = None
         self._cancel_idle: CALLBACK_TYPE | None = None
@@ -227,6 +231,9 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         """Flush counters to disk before going away."""
         self._async_pause_detection()
         await self._async_save(immediate=True)
+        persistent_notification.async_dismiss(
+            self.hass, f"{DOMAIN}_source_{self.config_entry.entry_id}"
+        )
         await super().async_shutdown()
 
     # -- Persistence ---------------------------------------------------------
@@ -257,6 +264,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
     async def _async_update_data(self) -> MaintenanceData:
         """Recompute every task's progress and raise due notifications."""
         now = dt_util.utcnow()
+        self._check_source_health(now)
         self._state.progress = {
             subentry_id: compute_progress(
                 self._state.appliance, task, self.task_limits(subentry_id), now
@@ -561,6 +569,47 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     # -- Cycle detection -----------------------------------------------------
 
+    def _check_source_health(self, now):
+        """Check availability, never infer failure from an unchanged value."""
+        source = self.source_entity_id
+        delay = self.reminders["source_timeout"]
+        tag = f"{DOMAIN}_source_{self.config_entry.entry_id}"
+        state = self.hass.states.get(source) if source else None
+        valid = state is not None and state.state not in _IGNORED_STATES
+        if valid and self.detection_mode != DETECTION_MODE_STATE:
+            try:
+                value = float(state.state)
+                valid = isfinite(value) and (
+                    self.detection_mode != "counter"
+                    or (value >= 0 and value.is_integer())
+                )
+            except ValueError:
+                valid = False
+        if valid:
+            self.last_good_reading = now
+        if valid or not delay or not source:
+            self.source_missing_since = None
+            if self.source_warning:
+                persistent_notification.async_dismiss(self.hass, tag)
+                self.source_warning = False
+            return
+        self.source_missing_since = self.source_missing_since or now
+        if not self.source_warning and now - self.source_missing_since >= timedelta(
+            minutes=delay
+        ):
+            self.source_warning = True
+            last = (
+                dt_util.as_local(self.last_good_reading).isoformat()
+                if self.last_good_reading
+                else self.messages["never"]
+            )
+            persistent_notification.async_create(
+                self.hass,
+                self.messages["source_warning"].format(source=source, last=last),
+                title=self.config_entry.title,
+                notification_id=tag,
+            )
+
     def _is_active(self, state: Any) -> bool | None:
         """Return whether the source reads as running.
 
@@ -578,6 +627,8 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             try:
                 value = float(state.state)
             except (TypeError, ValueError):
+                return None
+            if not isfinite(value):
                 return None
             threshold = float(
                 self._options.get(CONF_POWER_THRESHOLD, DEFAULT_POWER_THRESHOLD)
@@ -614,6 +665,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     async def _async_source_changed(self, event: Event[EventStateChangedData]) -> None:
         """React to the source entity, driving the cycle state machine."""
+        self._check_source_health(dt_util.utcnow())
         active = self._is_active(event.data["new_state"])
         if active is None:
             if self._cancel_tick is not None:
