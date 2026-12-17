@@ -350,6 +350,26 @@ async def query(hass, op, data):
         return coordinator.journal(
             str(data.get("query", "")), max(0, int(data.get("offset", 0)))
         )
+    if op == "correct_record":
+        changes = None
+        if not vol.Schema(bool)(data.get("remove", False)):
+            changes = vol.Schema(
+                {
+                    vol.Optional("date"): past_date,
+                    vol.Optional("note"): str,
+                    vol.Optional("part"): str,
+                    vol.Optional("cost"): NUMBER,
+                }
+            )(data["changes"])
+            if "date" in changes:
+                changes["date"] = dt_util.as_utc(
+                    dt_util.start_of_local_day(cv.date(changes["date"]))
+                ).isoformat()
+            if "cost" in changes:
+                changes["cost"] = round(changes["cost"], 2)
+        return await coordinator.async_correct_record(
+            data["subentry_id"], data["record_id"], changes
+        )
     if op == "statistics":
         return coordinator.statistics(vol.In([7, 30, 365])(data["days"]))
     raise invalid()

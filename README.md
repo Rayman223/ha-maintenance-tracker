@@ -237,6 +237,8 @@ data:
   note: Filter reference 481248058106
 ```
 
+Administrators can edit or undo services in the journal. Undoing the last remaining legacy record is blocked if no earlier reference exists.
+
 ## Events
 
 | Event | Fired when |

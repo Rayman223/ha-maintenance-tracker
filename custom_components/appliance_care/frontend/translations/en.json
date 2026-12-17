@@ -166,5 +166,7 @@
   "warn_ratio": "Warning threshold (%)",
   "washer": "Washing machine",
   "water": "Replace water filter",
-  "yesterday": "Yesterday"
+  "yesterday": "Yesterday",
+  "undo_record": "Undo service",
+  "undo_warning": "Remove this service and its cost? The previous readings will apply again if this was the latest service."
 }

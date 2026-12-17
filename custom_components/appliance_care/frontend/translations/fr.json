@@ -166,5 +166,7 @@
   "warn_ratio": "Seuil de préalerte (%)",
   "washer": "Lave-linge",
   "water": "Remplacer le filtre à eau",
-  "yesterday": "Hier"
+  "yesterday": "Hier",
+  "undo_record": "Annuler l’intervention",
+  "undo_warning": "Retirer cette intervention et son coût ? Pour la plus récente, les relevés précédents redeviendront actifs."
 }

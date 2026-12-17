@@ -4,6 +4,7 @@ from datetime import date, datetime
 from math import isfinite
 
 import voluptuous as vol
+from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
 from .const import GENERAL_GROUP_ID
@@ -95,6 +96,8 @@ def timestamp(value):
 
 RECORD = vol.Schema(
     {
+        vol.Optional("record_id"): cv.slug,
+        vol.Optional("seconds"): positive,
         "date": timestamp,
         "cost": positive,
         "currency": str,
@@ -136,5 +139,12 @@ def parse_state(item):
         if saved.last_service is None or saved.last_service > dt_util.utcnow():
             raise ValueError
         saved.history = [RECORD(row) for row in saved.history]
+        if len({r["record_id"] for r in saved.history}) != len(saved.history):
+            raise ValueError("Duplicate record")
+        if saved.original is not None:
+            saved.original = vol.Schema(
+                {"cycles": positive, "seconds": positive, "date": timestamp},
+                required=True,
+            )(saved.original)
         tasks.append(saved)
     return state, tasks
