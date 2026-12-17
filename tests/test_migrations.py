@@ -61,3 +61,15 @@ async def test_invalid_input(hass):
     assert await legacy.async_load() == data
     with pytest.raises(ValueError, match="Unsupported"):
         unpack({"format": "appliance_care", "version": 999, "trackers": []}, "General")
+
+
+@pytest.mark.parametrize("cycles", [-0.5, 1.5, True])
+async def test_invalid_cycles(hass, cycles):
+    """Do not silently truncate or convert corrupted cycle counts."""
+    key = "appliance_care.invalid"
+    legacy = Store(hass, 1, key)
+    data = {"appliance": {"cycles": cycles, "runtime": 0}, "tasks": {}}
+    await legacy.async_save(data)
+    with pytest.raises(ValueError, match="cycle count"):
+        await MaintenanceStore(hass, STORAGE_VERSION, key).async_load()
+    assert await legacy.async_load() == data

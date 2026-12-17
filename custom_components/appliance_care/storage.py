@@ -18,6 +18,8 @@ class MaintenanceStore(Store[dict[str, Any]]):
         tasks = old_data["tasks"]
         if not {"cycles", "runtime"} <= appliance.keys():
             raise ValueError("Incomplete appliance")
+        if type(appliance["cycles"]) is not int:
+            raise ValueError("Invalid cycle count")
         if not isinstance(old_data.get("reminders", {}), dict):
             raise ValueError("Invalid reminder settings")
         if old_data.get("journal_slot") is not None:
@@ -34,6 +36,11 @@ class MaintenanceStore(Store[dict[str, Any]]):
                 <= task.keys()
             ):
                 raise ValueError("Incomplete task")
+            if not isinstance(task["history"], list) or any(
+                type(task[key]) is not int
+                for key in ("baseline_cycles", "service_count")
+            ):
+                raise ValueError("Invalid task state")
         # Validate a projection only. Keep live cycle state and alert tokens.
         parse_state(
             {"state": appliance, "tasks": [{"state": t} for t in tasks.values()]}
