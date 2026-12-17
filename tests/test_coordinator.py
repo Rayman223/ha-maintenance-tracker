@@ -111,6 +111,24 @@ async def test_due_notification_is_raised_once(
     assert len(events) == 1
 
 
+@pytest.mark.parametrize(("initial", "count"), [("450", 1), ("0", 0), ("unknown", 0)])
+async def test_initial_reading(
+    hass, detecting_entry, freezer, setup_integration, source_entity, initial, count
+):
+    """Count steady activity already present on setup exactly once."""
+    hass.states.async_set(source_entity, initial)
+    await setup_integration(detecting_entry)
+    await _advance(hass, freezer, 400)
+    await hass.config_entries.async_reload(detecting_entry.entry_id)
+    await _advance(hass, freezer, 200)
+    hass.states.async_set(source_entity, "0")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 200)
+    state = detecting_entry.runtime_data.data.appliance
+    assert state.cycles == count
+    assert state.runtime == pytest.approx(count * 600, abs=1)
+
+
 async def test_full_cycle_is_detected(
     hass: HomeAssistant,
     detecting_entry: MockConfigEntry,
@@ -510,3 +528,61 @@ async def test_manual_early_reminder_keeps_actions(
     assert token
     await coordinator.async_refresh()
     assert coordinator.data.tasks[key].token == token
+
+
+async def test_machine_counter(hass, manual_entry, setup_integration, source_entity):
+    """Use a separate baseline per task and recover gaps exactly once."""
+    from custom_components.appliance_care.api import query
+    from homeassistant.exceptions import ServiceValidationError
+
+    await setup_integration(manual_entry)
+    eid = manual_entry.entry_id
+    await query(
+        hass,
+        "batch",
+        {"entry_id": eid, "tasks": [{"name": "Filter", "limit_cycles": 10}]},
+    )
+    await hass.async_block_till_done()
+    config = {"detection_mode": "counter", "source_entity": source_entity}
+    hass.config_entries.async_update_entry(manual_entry, options=config)
+    await hass.async_block_till_done()
+
+    async def sample(value):
+        hass.states.async_set(source_entity, str(value))
+        await hass.async_block_till_done()
+
+    c = manual_entry.runtime_data
+    drum, flt = manual_entry.subentries
+    for v in ("unknown", "-1", "1.5", "nan", 1250):
+        await sample(v)
+    assert c.data.appliance.cycles == 0
+    assert c.data.appliance.counter_reading == 1250
+    for v in (1257, "unavailable", "unknown", "bad", 1257):
+        await sample(v)
+        counter = hass.states.get("sensor.washing_machine_cycles")
+        assert counter.attributes["counter_reading"] == (1257 if v == 1257 else None)
+        assert c.data.appliance.counter_reading == 1257
+    assert c.data.progress[flt].cycles_since == 7
+    await c.async_mark_serviced(flt)
+    await hass.config_entries.async_reload(eid)
+    c = manual_entry.runtime_data
+    await sample(1260)
+    assert c.data.progress[flt].cycles_since == 3
+    assert c.data.progress[drum].cycles_since == 10
+    assert c.statistics(7)[-1]["cycles"] == 10
+    with pytest.raises(ServiceValidationError):
+        await c.async_add_cycles()
+    backup = await query(hass, "export", {})
+    await sample(1)
+    await sample(1261)
+    assert c.data.appliance.counter_reset
+    assert c.data.appliance.cycles == 10
+    for options in ({"detection_mode": "none"}, config):
+        hass.config_entries.async_update_entry(manual_entry, options=options)
+        await hass.async_block_till_done()
+    assert manual_entry.runtime_data.data.appliance.counter_reading == 1261
+    assert manual_entry.runtime_data.data.progress[flt].cycles_since == 3
+    backup["appliances"][0]["name"] = "Copy"
+    await query(hass, "restore", {"document": backup, "selected": ["Copy"]})
+    copy = hass.config_entries.async_entries("appliance_care")[-1].runtime_data
+    assert sorted(p.cycles_since for p in copy.data.progress.values()) == [4, 11]

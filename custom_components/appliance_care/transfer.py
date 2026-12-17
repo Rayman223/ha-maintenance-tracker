@@ -111,6 +111,14 @@ RECORD = vol.Schema(
 def parse_state(item):
     """Validate all records before creating the first appliance."""
     state = ApplianceState.from_dict(item.get("state", {}))
+    if state.counter_source is not None and not isinstance(state.counter_source, str):
+        raise ValueError
+    if not isinstance(state.counter_reset, bool):
+        raise ValueError
+    if state.counter_reading is not None and (
+        type(state.counter_reading) is not int or state.counter_reading < 0
+    ):
+        raise ValueError
     positive(state.runtime)
     positive(state.cycles)
     date.fromisoformat(state.tracking_since)

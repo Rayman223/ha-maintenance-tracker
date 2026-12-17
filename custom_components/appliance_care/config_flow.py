@@ -74,6 +74,17 @@ def _detection_schema(mode: str, defaults: dict[str, Any]) -> vol.Schema:
     """Build the detection settings schema for the selected mode."""
     schema: dict[Any, Any] = {}
 
+    if mode == "counter":
+        return vol.Schema(
+            {
+                _required(
+                    CONF_SOURCE_ENTITY, defaults.get(CONF_SOURCE_ENTITY)
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain=["sensor"])
+                )
+            }
+        )
+
     schema[_required(CONF_SOURCE_ENTITY, defaults.get(CONF_SOURCE_ENTITY))] = (
         selector.EntitySelector(
             selector.EntitySelectorConfig(domain=["sensor", "binary_sensor", "switch"])
