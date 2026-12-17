@@ -163,6 +163,38 @@ async def test_full_cycle_is_detected(
     assert len(events) == 1
 
 
+@pytest.mark.parametrize("confirm", [True, False])
+async def test_provisional_alert(
+    hass, detecting_entry, freezer, setup_integration, source_entity, confirm
+):
+    """Wait for minimum active runtime before announcing an hours limit."""
+    await setup_integration(detecting_entry)
+    key = _only_task(detecting_entry)
+    await hass.services.async_call(
+        "appliance_care", "update_task", {"task": key, "limit_hours": 10}, blocking=True
+    )
+    await hass.async_block_till_done()
+    c = detecting_entry.runtime_data
+    await c.async_add_runtime_hours(9.99)
+    events = []
+    hass.bus.async_listen(EVENT_MAINTENANCE_DUE, events.append)
+    hass.states.async_set(source_entity, "450")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 70)
+    assert not c.data.progress[key].is_overdue
+    assert not events
+    await hass.config_entries.async_reload(detecting_entry.entry_id)
+    c = detecting_entry.runtime_data
+    if confirm:
+        await _advance(hass, freezer, 250)
+        assert c.data.progress[key].is_overdue
+    hass.states.async_set(source_entity, "0")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 200)
+    assert len(events) == int(confirm)
+    assert c.data.progress[key].is_overdue == confirm
+
+
 async def test_short_burst_is_ignored(
     hass: HomeAssistant,
     detecting_entry: MockConfigEntry,
