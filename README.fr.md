@@ -27,6 +27,8 @@ La première fois, choisissez **Général · Configurer**. Si vous avez déjà d
 
 Choisissez plusieurs **Entretiens suggérés** ou saisissez un nom. Pour nettoyer le bac à lessive tous les 20 cycles ou tous les 60 jours, remplissez ces deux champs et laissez les heures vides. Indiquez la date du dernier entretien, consultez l’aperçu puis enregistrez. Adaptez les suggestions à la notice du fabricant.
 
+Dans **Mes modèles**, créez, modifiez, supprimez ou échangez des modèles JSON. Utilisez **Autres actions** pour partir d’un entretien existant. Les suggestions sont modifiables avant création. Choisissez des noms uniques et vérifiez les instructions avant tout partage.
+
 ## Suivi au quotidien
 
 - Cliquez sur un état ou une priorité pour filtrer la liste. Cliquez à nouveau pour retirer le filtre. Vous pouvez aussi rechercher un nom, une instruction ou une catégorie.

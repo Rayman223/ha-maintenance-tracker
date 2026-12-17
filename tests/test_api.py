@@ -87,6 +87,21 @@ async def test_third_party_preview(hass, manual_entry, setup_integration):
     assert result == [{"name": "General", "count": 1, "duplicate": False}]
 
 
+async def test_templates(hass, manual_entry, setup_integration):
+    """Reject duplicate names and private fields before modifying the library."""
+    import voluptuous as vol
+
+    await setup_integration(manual_entry)
+    t = {"name": "Filter", "limit_cycles": 12}
+    await query(hass, "templates", {"templates": [t]})
+    with pytest.raises(ServiceValidationError):
+        await query(hass, "templates", {"templates": [t]})
+    with pytest.raises(vol.Invalid):
+        await query(hass, "templates", {"templates": [{**t, "history": []}]})
+    assert await query(hass, "templates", {}) == [t]
+    assert await query(hass, "templates", {"remove": "Filter"}) == []
+
+
 async def test_batch(hass, manual_entry, setup_integration):
     """Add two presets to the same entry and retain the original one."""
     await setup_integration(manual_entry)

@@ -1,5 +1,6 @@
 """Management commands for Appliance Care dashboards and automations."""
 
+import asyncio
 from types import MappingProxyType
 
 import voluptuous as vol
@@ -14,6 +15,7 @@ from homeassistant.exceptions import (
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service import async_register_admin_service
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
@@ -264,8 +266,33 @@ async def manage(hass, action, data):
     hass.config_entries.async_add_subentry(entry, ConfigSubentry(**info))
 
 
+async def templates(hass, data):
+    """Manage a private collection of reusable task configurations."""
+    async with hass.data.setdefault(DOMAIN + "_template_lock", asyncio.Lock()):
+        store = Store(hass, 1, DOMAIN + ".templates", private=True, atomic_writes=True)
+        items = dict(await store.async_load() or {})
+        if not data:
+            return list(items.values())
+        if "remove" in data:
+            del items[TEXT(data["remove"]).casefold()]
+        else:
+            incoming = vol.Schema([vol.Schema(FIELDS)])(data["templates"])
+            if "replace" in data:
+                del items[TEXT(data["replace"]).casefold()]
+            for raw in incoming:
+                config = validate_task(raw)
+                name = config["name"].casefold()
+                if name in items:
+                    raise invalid()
+                items[name] = config
+        await store.async_save(items)
+        return list(items.values())
+
+
 async def query(hass, op, data):
     """Serve the admin dashboard."""
+    if op == "templates":
+        return await templates(hass, data)
     if op == "export":
         return transfer.snapshot(entries(hass))
     if op in ("preview", "restore"):

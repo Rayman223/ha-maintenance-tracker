@@ -59,6 +59,8 @@ Copy `custom_components/appliance_care` into your Home Assistant
 
 Requires Home Assistant **2025.12.0** or newer. To try an unreleased branch, use the manual installation method with that branch’s files.
 
+Administrators can manage or exchange JSON presets in **My templates**, or save one from a task menu. Review instructions before sharing. Names must be unique. Editing a template leaves existing tasks untouched.
+
 ## Setting it up
 
 ### 1. Add the appliance
