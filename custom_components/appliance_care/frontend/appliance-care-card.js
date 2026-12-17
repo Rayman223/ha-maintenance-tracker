@@ -759,6 +759,7 @@ function registerCards() {
           .map((e) => e.entity_id);
       } else if (
         old?.devices === hass.devices &&
+        (this.filters.group !== "area" || old.areas === hass.areas) &&
         old.user === hass.user &&
         this.related.length &&
         [
@@ -864,10 +865,11 @@ function registerCards() {
           key === "area" ? this._hass.areas?.[area]?.name :
           key === "urgency" ? this.t(this.priority(t)) : "";
         const group = key ? label || this.t("ungrouped") : "";
-        if (!groups.has(group)) groups.set(group, []);
-        groups.get(group).push(this.row(t));
+        const identity = key === "appliance" ? id : key === "area" ? area : group;
+        if (!groups.has(identity)) groups.set(identity, {label: group, items: []});
+        groups.get(identity).items.push(this.row(t));
       }
-      return [...groups].map(([label, items]) =>
+      return [...groups.values()].map(({label, items}) =>
         (label ? `<h3>${esc(label)}</h3>` : "") + items.join("")).join("");
     }
     selected(tasks) {
