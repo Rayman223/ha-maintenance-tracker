@@ -286,3 +286,15 @@ test("an unmarked namesake is linked only by explicit selection", async () => {
   assert.equal(calls[1][1].entry_id, "legacy");
   assert.equal(calls[1][1].general, true);
 });
+
+
+test("reuses formatters within a locale and respects timezone changes", () => {
+  const card = new Card();
+  card.locale="fr";
+  card._hass={config:{time_zone:"UTC"}};
+  const day=card.date("2026-04-01T23:00:00Z");
+  card.date("2026-04-01T23:00:00Z");
+  assert.equal(card.formats.size,1);
+  card._hass.config.time_zone="Europe/Brussels";
+  assert.notEqual(card.date("2026-04-01T23:00:00Z"),day);
+});
