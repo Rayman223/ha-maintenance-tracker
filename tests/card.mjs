@@ -286,3 +286,18 @@ test("an unmarked namesake is linked only by explicit selection", async () => {
   assert.equal(calls[1][1].entry_id, "legacy");
   assert.equal(calls[1][1].general, true);
 });
+
+
+test("actionable errors preserve the form and focus the missing field",async()=>{
+  const c=new Card();
+  let focused=false;
+  const status={isConnected:true,classList:{add(){},remove(){}}};
+  c.shadowRoot={querySelector:()=>status};
+  await c.run(()=>{throw {code:"missing_limit",field:{focus:()=>focused=true}};});
+  assert.equal(focused,true);
+  assert.equal(status.textContent,"missing_limit");
+  assert.equal(c.errorLabel({code:"unauthorized"}),"denied");
+  assert.equal(c.errorLabel({code:"connection_lost"}),"offline");
+  await c.run(async()=>{});
+  assert.equal(status.textContent,"");
+});

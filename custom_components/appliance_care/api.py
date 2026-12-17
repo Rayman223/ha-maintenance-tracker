@@ -377,7 +377,10 @@ async def dashboard(hass, connection, msg):
         HomeAssistantError,
         OverflowError,
     ):
-        connection.send_error(msg["id"], "invalid_data", "invalid_task")
+        code = (
+            "invalid_backup" if msg["op"] in ("preview", "restore") else "invalid_data"
+        )
+        connection.send_error(msg["id"], code, code)
         return
     connection.send_result(msg["id"], result)
 
