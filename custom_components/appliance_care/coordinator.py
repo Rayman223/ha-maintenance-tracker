@@ -214,6 +214,13 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             self._async_accumulate_runtime()
         self._async_stop_timers()
 
+    def timer_status(self) -> dict[str, bool]:
+        """Expose timer activity without callbacks, identifiers or timestamps."""
+        return {
+            "runtime": self._cancel_tick is not None,
+            "idle": self._cancel_idle is not None,
+        }
+
     def _async_stop_timers(self) -> None:
         """Cancel the runtime tick and the idle debounce."""
         if self._cancel_tick is not None:

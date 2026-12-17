@@ -286,6 +286,10 @@ resumed when it comes back — or closed at the last accounted instant if the
 appliance finished in the meantime. Downtime itself is never credited as
 runtime, since there is no way to know whether the appliance kept running.
 
+## Diagnostics
+
+Under **Settings → Devices & services → Appliance Care**, open an entry menu and download diagnostics. The integration reports versions, detection mode, source availability, timer status and aggregate counts. It excludes names, identifiers, notes, readings, costs, recipients and action tokens. Review the complete file before sharing.
+
 ## Contributing
 
 Use Python 3.14 for the development checks, as in the GitHub Actions workflow.

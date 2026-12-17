@@ -46,6 +46,10 @@ Vous pouvez aussi importer le registre JSON de Maintenance Tracker de thanhn062.
 
 Gardez les exports privés. Ne chargez jamais une sauvegarde complète de Home Assistant ou le fichier `core.config_entries` dans la carte.
 
+## Diagnostic
+
+Dans **Paramètres → Appareils et services → Appliance Care**, ouvrez le menu de l’entrée et téléchargez les diagnostics. Le rapport de l’intégration contient les versions, le mode de détection, la disponibilité de la source, les minuteries et des nombres agrégés. Il omet les noms, identifiants, notes, relevés, coûts, destinataires et jetons. Vérifiez le fichier complet avant partage.
+
 ## Affichage
 
 | Gestionnaire | Vue compacte et badges |
