@@ -888,6 +888,24 @@ function registerCards() {
     statusKey(t) {
       return Object.hasOwn(STATUS_ORDER, t.state) ? t.state : "unavailable";
     }
+    thresholds(t) {
+      if (isUnavailable(t)) return "";
+      const a = t.attributes;
+      const due = a.next_due
+        ? (a.estimated ? this.t("estimated") : this.t("deadline")) + " · " + this.date(a.next_due)
+        : this.t("no_forecast");
+      const limits = ["cycles", "hours", "days"].filter(k => a[k + "_limit"] > 0);
+      const bars = !this._config.show_progress ? "" : limits.map(k => {
+        const used = a[k + "_since_service"];
+        const limit = a[k + "_limit"];
+        const unit = k.slice(0, -1);
+        const label = (used == null ? this.t("unavailable") : this.unit(used, unit)) +
+          " / " + this.unit(limit, unit);
+        const pct = Math.max(0, Math.min(100, 100 * (Number(used) || 0) / limit));
+        return `<div><small>${esc(label)}</small><div class="meter" role="img" aria-label="${esc(label)}"><i style="width:${pct}%"></i></div></div>`;
+      }).join("");
+      return `<small>${esc(due)}</small>${bars}`;
+    }
     row(t) {
       const a = t.attributes,
         id = t.entity_id;
@@ -897,7 +915,7 @@ function registerCards() {
   <small>${esc(unique([this.deviceName(this.device(t)), a.category]).join(" · "))}</small>
   <h3>${button("info", esc(a.task || a.friendly_name || id), id, "plain")}</h3></div>
   <span class="pill">${this.t(t.state === "overdue" && a.next_due && this.daysTo(a.next_due) === 0 && a.days_remaining <= 0 && a.days_limit ? "due_today" : this.statusKey(t))} · ${p}%</span></div>
-  ${this._config.show_progress && !this._config.circular ? `<div class="meter"><i style="width:${p}%"></i></div>` : ""}
+  ${this.thresholds(t)}
   <div class="line"><small>${esc(this.hint(t))}</small><small>${this.t("last")} · ${this.date(a.last_service)}</small></div>
   ${a.instructions ? `<p>${esc(a.instructions)}</p>` : ""}
   <div class="actions">${this.actions(t)}</div></article>`;

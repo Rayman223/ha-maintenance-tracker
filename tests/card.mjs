@@ -286,3 +286,17 @@ test("an unmarked namesake is linked only by explicit selection", async () => {
   assert.equal(calls[1][1].entry_id, "legacy");
   assert.equal(calls[1][1].general, true);
 });
+
+
+test("manager shows every active threshold and labels estimates",()=>{
+  const c=new Card();
+  c.setConfig({});
+  c.locale="fr";
+  c._hass={config:{time_zone:"Europe/Brussels"}};
+  const task={state:"overdue",attributes:{next_due:"2026-03-03",estimated:true,days_limit:30,days_since_service:35,cycles_limit:5,cycles_since_service:3,hours_limit:8,hours_since_service:2}};
+  const html=c.thresholds(task);
+  assert.equal(html.match(/class="meter"/g).length,3);
+  assert.match(html,/estimated/);
+  assert.match(html,/width:100%/);
+  assert.equal(c.thresholds({state:"unavailable"}),"");
+});
