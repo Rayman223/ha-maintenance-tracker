@@ -6,7 +6,7 @@
 
 Suivez les entretiens de la maison selon le nombre de cycles, le temps de fonctionnement ou une date. Vous pouvez combiner ces trois critères. Le premier seuil atteint déclenche l’entretien.
 
-> **Bêta 0.1.0** · Utilisez une installation neuve d’Appliance Care pour vos essais.
+> **Préversion 0.2.0-beta.1** · Utilisez une installation neuve d’Appliance Care pour vos essais.
 
 ## Installation
 

@@ -1,6 +1,6 @@
 [project]
 name = "ha-maintenance-tracker"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 description = "Home Assistant integration to track appliance maintenance by cycles, runtime and calendar."
 readme = "README.md"
 requires-python = ">=3.13"
