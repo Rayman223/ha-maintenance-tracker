@@ -286,3 +286,14 @@ test("an unmarked namesake is linked only by explicit selection", async () => {
   assert.equal(calls[1][1].entry_id, "legacy");
   assert.equal(calls[1][1].general, true);
 });
+
+
+test("pagination reuses the catalog", async () => {
+  const c = new Card(), calls = [];
+  c._hass = {user:{is_admin:true},callWS:async ({op}) => {calls.push(op);return [{id:"washer"}];}};
+  c.tab="journal";
+  c._render=()=>{};
+  await c.details(true);
+  await c.act("page","30");
+  assert.deepEqual(calls,["list","journal","journal"]);
+});
