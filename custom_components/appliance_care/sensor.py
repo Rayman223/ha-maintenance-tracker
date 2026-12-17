@@ -95,6 +95,9 @@ class CyclesSensor(MaintenanceEntity, SensorEntity):
         """Expose the in-flight cycle, useful for troubleshooting detection."""
         appliance = self.coordinator.data.appliance
         return {
+            "counter_source": appliance.counter_source,
+            "counter_reading": appliance.counter_reading,
+            "counter_reset": appliance.counter_reset,
             "cycle_in_progress": appliance.active_since is not None,
             "cycle_started_at": appliance.active_since,
         }
