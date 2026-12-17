@@ -87,6 +87,31 @@ async def test_third_party_preview(hass, manual_entry, setup_integration):
     assert result == [{"name": "General", "count": 1, "duplicate": False}]
 
 
+async def test_archive(hass, manual_entry, setup_integration):
+    """Archive flags are independent and history remains accessible."""
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    key = next(iter(manual_entry.subentries))
+    await c.async_mark_serviced(key, cost=2)
+    await c.async_add_cycles(30)
+    for target, flag in [(key, True), (None, True), (None, False)]:
+        await query(
+            hass,
+            "archive",
+            {"entry_id": manual_entry.entry_id, "key": target, "archived": flag},
+        )
+        assert not c.data.progress[key].is_overdue
+    await hass.config_entries.async_reload(manual_entry.entry_id)
+    c = manual_entry.runtime_data
+    assert c.archived(key)
+    assert c.journal()["total"] == 1
+    assert (await query(hass, "export", {}))["appliances"][0]["tasks"][0]["state"][
+        "archived"
+    ]
+    await c.async_archive(key, False)
+    assert c.data.progress[key].is_overdue
+
+
 async def test_batch(hass, manual_entry, setup_integration):
     """Add two presets to the same entry and retain the original one."""
     await setup_integration(manual_entry)

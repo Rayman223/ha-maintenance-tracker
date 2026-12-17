@@ -193,9 +193,12 @@ def describe(hass, entry):
         "can_link_general": can_link_general(entry),
         "counter": counter,
         "device": device.device_id if device else None,
+        "archived": entry.runtime_data.data.appliance.archived,
         "settings": entry.runtime_data.reminders,
         "tasks": [
             {
+                "key": k,
+                "archived": entry.runtime_data.data.tasks[k].archived,
                 "ref": handle(entry, t),
                 "config": dict(t.data),
                 "sensor": registry.async_get_entity_id(
@@ -330,6 +333,10 @@ async def query(hass, op, data):
     if not entry:
         raise invalid()
     coordinator = entry.runtime_data
+    if op == "archive":
+        return await coordinator.async_archive(
+            data.get("key"), vol.Schema(bool)(data["archived"])
+        )
     if op == "batch":
         used = refs(hass)
         tasks = [new_task(entry.title, t, used) for t in data["tasks"]]

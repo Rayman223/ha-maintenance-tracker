@@ -50,6 +50,7 @@ def _dump_dt(value: datetime | None) -> str | None:
 class ApplianceState:
     """Persisted lifetime counters and in-flight cycle bookkeeping."""
 
+    archived: bool = False
     cycles: int = 0
     runtime: float = 0.0
     """Cumulated runtime, in seconds."""
@@ -71,6 +72,7 @@ class ApplianceState:
     def from_dict(cls, data: dict[str, Any]) -> Self:
         """Restore from storage."""
         return cls(
+            archived=bool(data.get("archived", False)),
             daily=dict(data.get("daily", {})),
             tracking_since=data.get("tracking_since")
             or dt_util.now().date().isoformat(),
@@ -84,6 +86,7 @@ class ApplianceState:
     def as_dict(self) -> dict[str, Any]:
         """Serialise for storage."""
         return {
+            "archived": self.archived,
             "daily": self.daily,
             "tracking_since": self.tracking_since,
             "cycles": self.cycles,
@@ -98,6 +101,7 @@ class ApplianceState:
 class TaskState:
     """Persisted per-task bookkeeping, keyed by subentry id."""
 
+    archived: bool = False
     baseline_cycles: int = 0
     baseline_runtime: float = 0.0
     last_service: datetime | None = None
@@ -116,6 +120,7 @@ class TaskState:
     def from_dict(cls, data: dict[str, Any]) -> Self:
         """Restore from storage."""
         return cls(
+            archived=bool(data.get("archived", False)),
             baseline_cycles=int(data.get("baseline_cycles", 0)),
             baseline_runtime=float(data.get("baseline_runtime", 0.0)),
             last_service=_parse_dt(data.get("last_service")),
@@ -133,6 +138,7 @@ class TaskState:
     def as_dict(self) -> dict[str, Any]:
         """Serialise for storage."""
         return {
+            "archived": self.archived,
             "baseline_cycles": self.baseline_cycles,
             "baseline_runtime": self.baseline_runtime,
             "last_service": _dump_dt(self.last_service),

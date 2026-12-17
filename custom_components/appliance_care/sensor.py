@@ -162,11 +162,12 @@ class TaskStatusSensor(MaintenanceTaskEntity, SensorEntity):
             "task_icon": self.coordinator.config_entry.subentries[
                 self._subentry_id
             ].data.get("icon", "mdi:wrench"),
+            "archived": self.coordinator.archived(self._subentry_id),
             "task_ref": self.coordinator.config_entry.subentries[
                 self._subentry_id
             ].unique_id
             or self._subentry_id,
-            "next_due": due,
+            "next_due": None if self.coordinator.archived(self._subentry_id) else due,
             "estimated": estimated,
             "task": self.coordinator.task_title(self._subentry_id),
             "progress": round(min(progress.ratio, 1.0) * 100, 1),
