@@ -167,5 +167,6 @@
   "washer": "Washing machine",
   "water": "Replace water filter",
   "yesterday": "Yesterday",
-  "select_tasks": "Select tasks"
+  "select_tasks": "Select tasks",
+  "batch_denied": "Permission denied"
 }

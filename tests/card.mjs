@@ -296,8 +296,13 @@ test("batch handles failures, duplicates and offline tasks independently",async(
     if(entity_id==="a") throw Error();
   }};
   c._render=()=>{};
-  c.batchIds=["a","a","b","gone"];
+  c.tasks = () => Object.values(c._hass.states);
+  c.selected = rows => rows;
+  c._hass.states.reused = task("reused");
+  await c.batchAction("select_tasks");
+  c._hass.states.reused.attributes.task_uid = "replacement";
+  c.batchIds=["a","a","b","gone","reused"];
   await c.batchAction("apply_tasks","mark_serviced");
   assert.deepEqual(calls,["a","b"]);
-  assert.match(c.panel(),/error.*saved.*error/);
+  assert.match(c.panel(),/error.*saved.*unavailable.*unavailable/);
 });

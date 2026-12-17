@@ -305,6 +305,9 @@ function registerCards() {
     async batchAction(action, id) {
       if (action === "select_tasks") {
         const rows = this.selected(this.tasks()).filter(t => !isUnavailable(t));
+        this.batchSelection = new Map(rows.map(t => [t.entity_id, {
+          uid: t.attributes.task_uid, ref: t.attributes.task_ref, device: this.device(t), label: this.batchLabel(t.entity_id),
+        }]));
         this.panel = () => `<h3>${this.t("select_tasks")}</h3>` + rows.map(t =>
           `<label><input type="checkbox" name="batch" value="${esc(t.entity_id)}">
           ${esc(this.deviceName(this.device(t)))} · ${esc(t.attributes.task)}</label>`).join("") +
@@ -316,7 +319,7 @@ function registerCards() {
         if (!ids.length) throw Error();
         this.batchIds = ids;
         this.panel = () => `<h3>${this.t(id === "snooze" ? "later" : "done")} · ${ids.length}</h3>` +
-          ids.map(key => `<p>${esc(this.batchLabel(key))}</p>`).join("") +
+          ids.map(key => `<p>${esc(this.batchSelection.get(key)?.label || key)}</p>`).join("") +
           button("apply_tasks",this.t("confirm"),id) + button("cancel",this.t("cancel"));
       } else {
         const results = [];
@@ -324,20 +327,25 @@ function registerCards() {
         for (const key of new Set(this.batchIds)) {
           if (user?.id !== this._hass.user?.id) return;
           const state = this._hass.states[key];
-          let outcome = "error";
-          if (!isUnavailable(state) && this.isTask(state) &&
+          const selected = this.batchSelection.get(key);
+          let outcome = "unavailable";
+          if (selected && !isUnavailable(state) && this.isTask(state) &&
+              selected.uid === state.attributes.task_uid &&
+              selected.ref === state.attributes.task_ref && selected.device === this.device(state) &&
               (id !== "snooze" || ["due_soon","overdue"].includes(state.state))) {
             try {
               await this._hass.callService(PLATFORM, id, {}, {entity_id:key});
               outcome = "saved";
-            } catch { /* Continue with independently authorized tasks. */ }
+            } catch (error) {
+              outcome = error?.code === "unauthorized" ? "batch_denied" : "error";
+            }
           }
           results.push([key, outcome]);
         }
         if (user?.id !== this._hass.user?.id) return;
         this.batchIds = [];
         this.panel = () => results.map(([key,result]) =>
-          `<p>${esc(this.batchLabel(key))} · ${this.t(result)}</p>`).join("") +
+          `<p>${esc(this.batchSelection.get(key)?.label || key)} · ${this.t(result)}</p>`).join("") +
           button("cancel",this.t("back"));
       }
       this._render();
