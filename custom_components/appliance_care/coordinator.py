@@ -512,11 +512,15 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 "overdue": progress.is_overdue,
             }
         )
+        task.service_count += 1
+        if len(task.history) > 1 and task.last_service and when < task.last_service:
+            # A historical entry must not rebase current usage or clear alerts.
+            await self._async_commit()
+            return
         task.baseline_cycles = self._state.appliance.cycles
         task.baseline_runtime = self._state.appliance.runtime
         task.usage_due = None
         task.last_service = when
-        task.service_count += 1
         task.last_note = note
         task.notified = False
 
