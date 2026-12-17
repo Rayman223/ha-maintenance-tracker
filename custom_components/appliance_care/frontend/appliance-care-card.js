@@ -302,6 +302,50 @@ function registerCards() {
    ${!badge && c.show_notes ? `<small>${esc(a.instructions)}</small>` : ""}
    ${!badge && c.show_urgency ? `<span class="pill">${this.t(this.priority(t))}</span>` : ""}${controls}</div>`;
     }
+    async batchAction(action, id) {
+      if (action === "select_tasks") {
+        const rows = this.selected(this.tasks()).filter(t => !isUnavailable(t));
+        this.panel = () => `<h3>${this.t("select_tasks")}</h3>` + rows.map(t =>
+          `<label><input type="checkbox" name="batch" value="${esc(t.entity_id)}">
+          ${esc(this.deviceName(this.device(t)))} · ${esc(t.attributes.task)}</label>`).join("") +
+          `<output data-count>0 / ${rows.length}</output>` +
+          button("review_tasks",this.t("done"),"mark_serviced") +
+          button("review_tasks",this.t("later"),"snooze") + button("cancel",this.t("cancel"));
+      } else if (action === "review_tasks") {
+        const ids = [...this.shadowRoot.querySelectorAll("[name=batch]:checked")].map(e=>e.value);
+        if (!ids.length) throw Error();
+        this.batchIds = ids;
+        this.panel = () => `<h3>${this.t(id === "snooze" ? "later" : "done")} · ${ids.length}</h3>` +
+          ids.map(key => `<p>${esc(this.batchLabel(key))}</p>`).join("") +
+          button("apply_tasks",this.t("confirm"),id) + button("cancel",this.t("cancel"));
+      } else {
+        const results = [];
+        const user = this._hass.user;
+        for (const key of new Set(this.batchIds)) {
+          if (user?.id !== this._hass.user?.id) return;
+          const state = this._hass.states[key];
+          let outcome = "error";
+          if (!isUnavailable(state) && this.isTask(state) &&
+              (id !== "snooze" || ["due_soon","overdue"].includes(state.state))) {
+            try {
+              await this._hass.callService(PLATFORM, id, {}, {entity_id:key});
+              outcome = "saved";
+            } catch { /* Continue with independently authorized tasks. */ }
+          }
+          results.push([key, outcome]);
+        }
+        if (user?.id !== this._hass.user?.id) return;
+        this.batchIds = [];
+        this.panel = () => results.map(([key,result]) =>
+          `<p>${esc(this.batchLabel(key))} · ${this.t(result)}</p>`).join("") +
+          button("cancel",this.t("back"));
+      }
+      this._render();
+    }
+    batchLabel(key) {
+      const t = this._hass.states[key];
+      return t ? [this.deviceName(this.device(t)),t.attributes.task || key].filter(Boolean).join(" · ") : key;
+    }
     serviceDialog(id) {
       const task = this._hass.states[id];
       this.panel =
@@ -1062,6 +1106,7 @@ function registerCards() {
       this.visibleCount = rows.length;
       return (
         this.controls(tasks) +
+        (rows.length ? button("select_tasks",this.t("select_tasks")) : "") +
         (rows.map((t) => this.row(t)).join("") ||
           `<p class="muted">${this.t("empty")}</p>`) +
         this.footer(tasks) +
@@ -1120,6 +1165,12 @@ function registerCards() {
       this.taskPreview(el);
     }
     onChange(el) {
+      if (el.name === "batch") {
+        const root = this.shadowRoot;
+        root.querySelector("[data-count]").textContent =
+          root.querySelectorAll("[name=batch]:checked").length + " / " + root.querySelectorAll("[name=batch]").length;
+        return;
+      }
       if (el.name === "settingsDevice")
         return this.run(() => this.taskAction("settings", el.value));
       if (el.dataset.filter && el.dataset.filter !== "search") {
@@ -1212,6 +1263,10 @@ function registerCards() {
           break;
         case "cancel":
           return this.close();
+        case "select_tasks":
+        case "review_tasks":
+        case "apply_tasks":
+          return this.batchAction(action,id);
         case "cycle":
           await this._hass.callService(
             PLATFORM,

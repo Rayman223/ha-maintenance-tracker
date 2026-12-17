@@ -286,3 +286,18 @@ test("an unmarked namesake is linked only by explicit selection", async () => {
   assert.equal(calls[1][1].entry_id, "legacy");
   assert.equal(calls[1][1].general, true);
 });
+
+
+test("batch handles failures, duplicates and offline tasks independently",async()=>{
+  const c=new Card(), calls=[];
+  const task=key=>({entity_id:key,state:"overdue",attributes:{task:key,task_ref:key}});
+  c._hass={user:{id:"a"},states:{a:task("a"),b:task("b")},callService:async (_,action,d,{entity_id})=>{
+    calls.push(entity_id);
+    if(entity_id==="a") throw Error();
+  }};
+  c._render=()=>{};
+  c.batchIds=["a","a","b","gone"];
+  await c.batchAction("apply_tasks","mark_serviced");
+  assert.deepEqual(calls,["a","b"]);
+  assert.match(c.panel(),/error.*saved.*error/);
+});

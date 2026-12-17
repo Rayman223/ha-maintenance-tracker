@@ -171,7 +171,7 @@ The manager lists the most urgent tasks first. Select a status or priority to fi
 then select it again to clear. Priority is low below 60%, medium from 60%, high
 from 80% and critical when due. Compact and badge cards hide when empty.
 Tasks without a predictable date appear when the warning threshold is reached.
-Select a task name or tile icon for entity details. Confirm completion with the
+Choose **Select tasks** to review and confirm multiple services or defer active reminders. Each task has its own result. Select a task name or tile icon for entity details. Confirm completion with the
 date, note, part and cost. Backdating changes the recorded date and uses current
 meter readings. A common cycle counter appears only for one device or an
 explicitly configured counter.
