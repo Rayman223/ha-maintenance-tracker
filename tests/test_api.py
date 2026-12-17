@@ -305,3 +305,34 @@ async def test_tracker_group_across_languages(hass, manual_entry, setup_integrat
     request.update(group="General", selected=["General"])
     assert (await query(hass, "preview", request))[0]["duplicate"]
     assert await query(hass, "restore", request) == 0
+
+
+async def test_interrupted_publication(hass, manual_entry, setup_integration, freezer):
+    """Clean an unpublished file after a failed manifest write and restart."""
+    from datetime import timedelta
+    from unittest.mock import patch
+
+    from custom_components.appliance_care.backups import KEY, Backups
+
+    await setup_integration(manual_entry)
+    b = hass.data[KEY]
+    await b.configure(1, 2)
+    await b.tick(None)
+    first = b.status["files"][0]["id"]
+    freezer.tick(timedelta(days=2))
+    save = b._save
+
+    async def fail_publish(status):
+        if len(status["files"]) > 1:
+            raise OSError("disk full")
+        await save(status)
+
+    with patch.object(b, "_save", side_effect=fail_publish):
+        await b.tick(None)
+    (staged,) = b.status["retired"]
+    assert await b._file(staged).async_load()
+    restarted = Backups(hass, b.entries)
+    await restarted.load()
+    await restarted.tick(None)
+    assert await restarted._file(staged).async_load() is None
+    assert (await restarted.read(first))["format"] == "appliance_care"

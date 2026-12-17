@@ -2,9 +2,11 @@
 
 import asyncio
 import logging
+from copy import deepcopy
 from datetime import datetime, timedelta
 from uuid import uuid4
 
+import voluptuous as vol
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
@@ -70,9 +72,29 @@ class Backups:
         transfer.unpack(data, "General")
         return data
 
+    async def _cleanup(self):
+        """Retry interrupted rotation without ever removing a published file."""
+        if not self.status.get("retired"):
+            return
+        persisted = await self.store.async_load()
+        if not persisted:
+            raise OSError("Backup manifest missing")
+        self.status = persisted
+        published = {entry["id"] for entry in self.status["files"]}
+        for key in self.status.get("retired", []):
+            if key not in published:
+                await self._file(key).async_remove()
+        await self._save({**self.status, "retired": []})
+
     async def tick(self, _now):
         """Publish verified data before retiring any prior snapshot."""
         async with self.lock:
+            try:
+                await self._cleanup()
+            except (HomeAssistantError, OSError):
+                self.status["failed"] = True
+                logging.getLogger(__name__).exception("Backup cleanup failed")
+                return
             days = self.status["days"]
             entries = self.entries(self.hass)
             now = dt_util.utcnow()
@@ -90,7 +112,9 @@ class Backups:
             try:
                 key = uuid4().hex
                 target = self._file(key)
-                data = transfer.snapshot(entries)
+                data = deepcopy(transfer.snapshot(entries))
+                # Track the staging file before the write, even across a restart.
+                await self._save({**self.status, "retired": [key]})
                 await target.async_save(data)
                 saved = await target.async_load()
                 if saved != data:
@@ -100,12 +124,17 @@ class Backups:
                 updated = [{"id": key, "date": now.isoformat()}, *files]
                 keep = self.status["keep"]
                 await self._save(
-                    {**self.status, "files": updated[:keep], "failed": False}
+                    {
+                        **self.status,
+                        "files": updated[:keep],
+                        "failed": False,
+                        "retired": [old["id"] for old in updated[keep:]],
+                    }
                 )
-                for old in updated[keep:]:
-                    await self._file(old["id"]).async_remove()
+                await self._cleanup()
             except (
                 HomeAssistantError,
+                vol.Invalid,
                 OSError,
                 ValueError,
                 TypeError,
