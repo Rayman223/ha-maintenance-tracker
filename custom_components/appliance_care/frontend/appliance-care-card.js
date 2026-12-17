@@ -914,9 +914,13 @@ function registerCards() {
       if (!isUnavailable(counter)) values.push(this.unit(+(a.counter_reading ?? counter.state), "cycle"));
       if (!isUnavailable(runtime)) values.push(this.unit(+runtime.state, "hour"));
       if (a.counter_source) values.push(a.counter_reset ? this.t("unavailable") : a.counter_source);
-      else if (state("cycle_running")) values.push(this.t(isUnavailable(state("cycle_running"))
-        ? "unavailable" : a.cycle_in_progress ? "running" : "idle"));
-      else values.push(this.t("manual"));
+      else if (a.detection_mode === "none") values.push(this.t("manual"));
+      else {
+        const running = state("cycle_running");
+        const active = !isUnavailable(running) ? running.state === "on" :
+          a.detection_mode && !isUnavailable(counter) ? a.cycle_in_progress : null;
+        values.push(this.t(active == null ? "unavailable" : active ? "running" : "idle"));
+      }
       let history = [];
       if (this.admin) {
         const entry = (await this.refreshCatalog()).find(e => e.device === id);

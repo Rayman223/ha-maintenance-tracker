@@ -296,4 +296,9 @@ test("device view never fetches history for non admins",async()=>{
   await c.applianceView("a");
   assert.match(c.panel(),/Filter/);
   assert.doesNotMatch(c.panel(),/Other|journal/);
+  c._hass.entities.counter = {entity_id:"counter",device_id:"a",platform:"appliance_care",translation_key:"cycles"};
+  c._hass.states.counter = {state:"4",attributes:{detection_mode:"threshold",cycle_in_progress:true}};
+  await c.applianceView("a");
+  assert.match(c.panel(),/running/);
+  assert.doesNotMatch(c.panel(),/manual/);
 });
