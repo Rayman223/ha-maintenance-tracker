@@ -35,6 +35,9 @@ convention = "pep257"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+filterwarnings = [
+    'error::DeprecationWarning:^custom_components\.appliance_care(\.|$)',
+]
 # Without this, pytest only puts `tests/` on sys.path, and the test modules
 # cannot import `custom_components.appliance_care`.
 pythonpath = ["."]
