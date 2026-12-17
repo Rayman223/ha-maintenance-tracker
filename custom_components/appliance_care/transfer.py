@@ -91,7 +91,17 @@ def positive(number):
 
 def timestamp(value):
     """Normalize imported timestamps for local calendar calculations."""
-    return dt_util.as_utc(datetime.fromisoformat(value)).isoformat()
+    when = dt_util.as_utc(datetime.fromisoformat(value))
+    if when > dt_util.utcnow():
+        raise ValueError("Future service date")
+    return when.isoformat()
+
+
+def cycle_reading(value):
+    """Only whole readings can become the reference after an undo."""
+    if type(value) is not int or value < 0:
+        raise ValueError("Invalid cycle reading")
+    return value
 
 
 RECORD = vol.Schema(
@@ -104,7 +114,7 @@ RECORD = vol.Schema(
         "note": vol.Any(None, str),
         "part": vol.Any(None, str),
         "hours": positive,
-        "cycles": positive,
+        "cycles": cycle_reading,
         "overdue": bool,
     },
     required=True,
@@ -143,7 +153,7 @@ def parse_state(item):
             raise ValueError("Duplicate record")
         if saved.original is not None:
             saved.original = vol.Schema(
-                {"cycles": positive, "seconds": positive, "date": timestamp},
+                {"cycles": cycle_reading, "seconds": positive, "date": timestamp},
                 required=True,
             )(saved.original)
         tasks.append(saved)

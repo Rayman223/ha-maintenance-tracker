@@ -560,12 +560,27 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 default=None,
             )
 
-        before = latest(rows)
+        # Legacy backdated entries could set a reference older than max(date).
+        active = next(
+            (
+                r
+                for r in reversed(rows)
+                if datetime.fromisoformat(r["date"]) == task.last_service
+            ),
+            None,
+        )
+        before = active or latest(rows)
+        edited = rows[index]
         if changes is None:
             rows.pop(index)
         else:
             rows[index] = {**rows[index], **changes}
-        current = latest(rows)
+        if (changes is None and edited is before) or (
+            changes is not None and rows[index]["date"] != edited["date"]
+        ):
+            current = latest(rows)
+        else:
+            current = next(r for r in rows if r["record_id"] == before["record_id"])
         if current is None and not task.original:
             raise ValueError("No previous meter reference")
         if current is None or (before["record_id"], before["date"]) != (
@@ -583,8 +598,6 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             self.clear_alert(key)
         task.last_note = current["note"] if current else None
         task.history = rows
-        self._journal_dirty = True
-        self._journal_index = None
         if changes is None:
             task.service_count = max(0, task.service_count - 1)
         await self._async_commit()

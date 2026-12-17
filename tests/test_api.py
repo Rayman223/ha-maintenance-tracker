@@ -312,3 +312,21 @@ async def test_tracker_group_across_languages(hass, manual_entry, setup_integrat
     request.update(group="General", selected=["General"])
     assert (await query(hass, "preview", request))[0]["duplicate"]
     assert await query(hass, "restore", request) == 0
+
+
+async def test_invalid_undo_baseline(hass, manual_entry, setup_integration):
+    """Reject imported baselines that would corrupt counters on undo."""
+    import voluptuous as vol
+    from custom_components.appliance_care.transfer import parse_state
+
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    await c.async_mark_serviced(next(iter(manual_entry.subentries)))
+    item = (await query(hass, "export", {}))["appliances"][0]
+    original = item["tasks"][0]["state"]["original"]
+    original["cycles"] = 1.5
+    with pytest.raises(vol.Invalid):
+        parse_state(item)
+    original.update(cycles=1, date="2999-01-01T12:00:00+00:00")
+    with pytest.raises(vol.Invalid):
+        parse_state(item)

@@ -478,3 +478,25 @@ async def test_manual_early_reminder_keeps_actions(
     assert token
     await coordinator.async_refresh()
     assert coordinator.data.tasks[key].token == token
+
+
+async def test_backdated_active_reference(manual_entry, setup_integration):
+    """Deleting the active legacy reading restores the remaining meters."""
+    from homeassistant.util import dt as dt_util
+
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    key = _only_task(manual_entry)
+    await c.async_add_cycles(5)
+    await c.async_mark_serviced(key, note="recent")
+    await c.async_add_cycles(2)
+    await c.async_mark_serviced(
+        key, note="older", serviced_at=dt_util.utcnow() - timedelta(days=1)
+    )
+    task = c.data.tasks[key]
+    first, older = task.history
+    await c.async_correct_record(key, first["record_id"], {"cost": 3})
+    assert task.last_note == "older"
+    await c.async_correct_record(key, older["record_id"], None)
+    assert task.last_note == "recent"
+    assert c.data.progress[key].cycles_since == 2
