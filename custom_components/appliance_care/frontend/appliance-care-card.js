@@ -755,7 +755,8 @@ function registerCards() {
 
       this._hass = hass;
       this.localize(hass);
-      if (this.registry !== hass.entities || !this.ids) {
+      const rebuild = this.registry !== hass.entities || !this.ids;
+      if (rebuild) {
         this.registry = hass.entities;
         this.ids = registryIds(hass, TASK_KEY);
         this.counters = registryIds(hass, COUNTER_KEY);
@@ -775,10 +776,12 @@ function registerCards() {
         ].every((id) => old.states[id] === hass.states[id])
       )
         return;
-      if (old && old.entities === hass.entities && old.devices === hass.devices &&
+      if (!rebuild && old && old.entities === hass.entities && old.devices === hass.devices &&
           old.user === hass.user && old.config === hass.config &&
           this.shadowRoot?.querySelector("[data-rows]") && this.patchList()) {
         const tasks = this.tasks();
+        const heading = this.shadowRoot.querySelector("header h2");
+        heading.textContent = this._config.title ?? (this.deviceName(this._deviceId(tasks)) || this.t("tasks"));
         const template = document.createElement("template");
         template.innerHTML = this.controls(tasks);
         for (const selector of [".summary", ".priorities", "[data-filter=device]", "[data-filter=category]"]) {
@@ -820,7 +823,7 @@ function registerCards() {
     tasks() {
       const h = this._hass;
       const ids = this._config.entities?.length
-        ? this._config.entities
+        ? unique(this._config.entities)
         : this.ids.length
           ? this.ids
           : this.related.length

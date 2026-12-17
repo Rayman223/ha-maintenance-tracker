@@ -298,3 +298,16 @@ test("reuses formatters within a locale and respects timezone changes", () => {
   card._hass.config.time_zone="Europe/Brussels";
   assert.notEqual(card.date("2026-04-01T23:00:00Z"),day);
 });
+
+
+test("reconfiguring a mounted manager rebuilds its header and filters", () => {
+  const c = new Card();
+  let renders = 0;
+  c.localize = () => {};
+  c._render = () => { renders++; };
+  c.hass = {entities:{}, states:{}, user:{id:"u"}};
+  c.shadowRoot = {querySelector: () => true};
+  c.patchList = () => assert.fail("stale config");
+  c.setConfig({title:"Changed"});
+  assert.equal(renders, 2);
+});
