@@ -213,8 +213,12 @@ async def test_source_health(
     await _advance(hass, freezer, 320)
     await c.async_refresh()
     assert c.source_warning
+    entity_id = "sensor.washing_machine_cycles"
+    assert hass.states.get(entity_id).attributes["source_warning"]
     hass.states.async_set(source_entity, "0")
     await hass.async_block_till_done()
+    assert not hass.states.get(entity_id).attributes["source_warning"]
+    assert hass.states.get(entity_id).attributes["source_missing_since"] is None
     await _advance(hass, freezer, 900)
     assert not c.source_warning
     assert c.data.appliance.cycles == 0

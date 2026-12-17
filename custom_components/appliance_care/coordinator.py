@@ -665,7 +665,10 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     async def _async_source_changed(self, event: Event[EventStateChangedData]) -> None:
         """React to the source entity, driving the cycle state machine."""
+        prior = (self.source_warning, self.source_missing_since)
         self._check_source_health(dt_util.utcnow())
+        if prior != (self.source_warning, self.source_missing_since):
+            self.async_update_listeners()
         active = self._is_active(event.data["new_state"])
         if active is None:
             if self._cancel_tick is not None:
