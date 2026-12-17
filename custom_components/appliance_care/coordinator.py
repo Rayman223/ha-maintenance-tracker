@@ -396,11 +396,13 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     # -- Public actions ------------------------------------------------------
 
-    def _record_usage(self, cycles: int = 0, seconds: float = 0) -> None:
+    def _record_usage(
+        self, cycles: int = 0, seconds: float = 0, *, ended_at: datetime | None = None
+    ) -> None:
         """Aggregate completed cycles and explicit adjustments by local date."""
         daily = self._state.appliance.daily
         today = dt_util.now().date()
-        key = today.isoformat()
+        key = (dt_util.as_local(ended_at).date() if ended_at else today).isoformat()
         prev = daily.get(key, [0, 0])
         daily[key] = [max(0, prev[0] + cycles), max(0, prev[1] + seconds)]
         cutoff = (today - timedelta(days=365)).isoformat()
@@ -733,7 +735,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
         appliance.cycles += 1
         cycle_runtime = appliance.cycle_runtime
-        self._record_usage(1, cycle_runtime)
+        self._record_usage(1, cycle_runtime, ended_at=ended_at)
         self._clear_cycle()
 
         _LOGGER.debug(

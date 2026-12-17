@@ -169,6 +169,29 @@ async def test_short_burst_is_ignored(
     assert coordinator.data.appliance.runtime == 0
 
 
+@pytest.mark.parametrize("minute", [48, 51])
+async def test_local_stop_day(
+    hass, detecting_entry, freezer, setup_integration, source_entity, minute
+):
+    """The grace period must not shift a finished cycle to another day."""
+    from homeassistant.util import dt as dt_util
+
+    freezer.move_to(
+        dt_util.as_utc(
+            dt_util.now().replace(hour=23, minute=minute, second=0, microsecond=0)
+        )
+    )
+    await setup_integration(detecting_entry)
+    hass.states.async_set(source_entity, "450")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 660)
+    stop = dt_util.now().date().isoformat()
+    hass.states.async_set(source_entity, "0")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 200)
+    assert detecting_entry.runtime_data.data.appliance.daily == {stop: [1, 660]}
+
+
 async def test_pause_does_not_split_a_cycle(
     hass: HomeAssistant,
     detecting_entry: MockConfigEntry,
