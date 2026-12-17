@@ -57,3 +57,7 @@ Les modes **Compact** et **Badge** affichent jusqu’à huit tâches. Le délai 
 Pour une automatisation ou un tag NFC, utilisez l’identifiant affiché dans **Autres actions** avec `appliance_care.mark_serviced`. Les [exemples et la liste des actions](README.md#services) détaillent le ciblage et les permissions.
 
 Les traductions française et anglaise sont fournies. Le [guide de contribution](CONTRIBUTING.md) explique comment ajouter une langue sans modifier le code.
+
+## Compteur intégré
+
+Choisissez **Compteur de cycles** et le capteur du total des cycles. Le premier relevé valide sert de référence. La carte affiche le total machine (`counter_reading`). Le capteur de l’intégration cumule les hausses et chaque tâche suit ses propres cycles depuis l’entretien (`cycles_since_service`). Les corrections manuelles sont désactivées. La durée ne peut pas être déduite. Si le total baisse (`counter_reset`), le suivi se suspend. Pour resynchroniser, enregistrez le mode manuel dans les options puis sélectionnez à nouveau le compteur. La progression est conservée.
