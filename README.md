@@ -16,7 +16,7 @@ problem.
 > Clean the washing machine drum every 30 cycles, descale it every 6 months,
 > replace the filter every 100 cycles. One appliance, three tasks, one card.
 
-> **Beta 0.1.0** · Use a fresh installation of Appliance Care for testing.
+> **Pre-release 0.2.0-beta.1** · Use a fresh installation of Appliance Care for testing.
 
 | Compact view | Dark theme |
 | --- | --- |
