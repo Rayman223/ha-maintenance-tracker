@@ -507,8 +507,11 @@ async def test_machine_counter(hass, manual_entry, setup_integration, source_ent
         await sample(v)
     assert c.data.appliance.cycles == 0
     assert c.data.appliance.counter_reading == 1250
-    for v in (1257, "unavailable", 1257):
+    for v in (1257, "unavailable", "unknown", "bad", 1257):
         await sample(v)
+        counter = hass.states.get("sensor.washing_machine_cycles")
+        assert counter.attributes["counter_reading"] == (1257 if v == 1257 else None)
+        assert c.data.appliance.counter_reading == 1257
     assert c.data.progress[flt].cycles_since == 7
     await c.async_mark_serviced(flt)
     await hass.config_entries.async_reload(eid)

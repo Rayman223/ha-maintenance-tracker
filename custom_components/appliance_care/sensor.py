@@ -96,7 +96,9 @@ class CyclesSensor(MaintenanceEntity, SensorEntity):
         appliance = self.coordinator.data.appliance
         return {
             "counter_source": appliance.counter_source,
-            "counter_reading": appliance.counter_reading,
+            "counter_reading": appliance.counter_reading
+            if self.coordinator.counter_available
+            else None,
             "counter_reset": appliance.counter_reset,
             "cycle_in_progress": appliance.active_since is not None,
             "cycle_started_at": appliance.active_since,

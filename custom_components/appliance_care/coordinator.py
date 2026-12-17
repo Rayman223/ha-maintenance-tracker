@@ -98,6 +98,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         self._store = Store[dict[str, Any]](
             hass, STORAGE_VERSION, f"{DOMAIN}.{config_entry.entry_id}"
         )
+        self.counter_available = False
         self._state = MaintenanceData()
         self.reminders = dict(reminders.DEFAULTS)
         self.persistent_alerts: set[str] = set()
@@ -641,21 +642,25 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             appliance.counter_source = self.source_entity_id
             appliance.counter_reading = None
             appliance.counter_reset = False
+        was_available = self.counter_available
+        self.counter_available = False
         if not state or appliance.counter_reset:
-            return False
+            return was_available
         try:
             value = Decimal(state.state)
         except InvalidOperation:
-            return False
+            return was_available
         if not value.is_finite() or not 0 <= value < 2**63 or value != int(value):
-            return False
+            return was_available
+        self.counter_available = True
         reading = int(value)
         previous = appliance.counter_reading
         if reading == previous:
-            return False
+            return not was_available
         if previous is not None:
             if reading < previous:
                 # A replacement or reset needs an explicit new baseline.
+                self.counter_available = False
                 appliance.counter_reset = True
                 return True
             delta = reading - previous
