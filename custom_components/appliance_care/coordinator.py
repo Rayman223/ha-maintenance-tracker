@@ -590,6 +590,13 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         """Resume or close a cycle that was running when Home Assistant stopped."""
         appliance = self._state.appliance
         if appliance.active_since is None:
+            source = self.source_entity_id
+            if source and self._is_active(self.hass.states.get(source)):
+                # Observe from now, never credit the interval before startup.
+                appliance.active_since = appliance.last_tick = dt_util.utcnow()
+                appliance.cycle_runtime = 0.0
+                self._async_schedule_tick()
+                await self._async_save()
             return
 
         source = self.source_entity_id
