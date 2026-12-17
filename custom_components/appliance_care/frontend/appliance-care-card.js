@@ -99,8 +99,9 @@ function registerCards() {
         Object.hasOwn(this._strings, key) ? this._strings[key] : key
       ).replace(/{(\w+)}/g, (_, k) => vars[k] ?? "");
     }
-    unit(value, kind) {
-      const n = Math.round(Math.abs(value) * 10) / 10;
+    unit(value, kind, precision = 1) {
+      const scale = 10 ** precision;
+      const n = Math.round(Math.abs(value) * scale) / scale;
       const suffix = new Intl.PluralRules(this.locale).select(n);
       const key = kind + "_" + suffix;
       return this.t(this._strings[key] ? key : kind + "_other", {
@@ -899,8 +900,8 @@ function registerCards() {
         const used = a[k + "_since_service"];
         const limit = a[k + "_limit"];
         const unit = k.slice(0, -1);
-        const label = (used == null ? this.t("unavailable") : this.unit(used, unit)) +
-          " / " + this.unit(limit, unit);
+        const label = (used == null ? this.t("unavailable") : this.unit(used, unit, 3)) +
+          " / " + this.unit(limit, unit, 3);
         const pct = Math.max(0, Math.min(100, 100 * (Number(used) || 0) / limit));
         return `<div><small>${esc(label)}</small><div class="meter" role="img" aria-label="${esc(label)}"><i style="width:${pct}%"></i></div></div>`;
       }).join("");

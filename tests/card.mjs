@@ -297,6 +297,10 @@ test("manager shows every active threshold and labels estimates",()=>{
   const html=c.thresholds(task);
   assert.equal(html.match(/class="meter"/g).length,3);
   assert.match(html,/estimated/);
+  c._strings = {hour_other:"{n} heures",hour_one:"{n} heure"};
+  task.attributes.hours_limit = 0.01;
+  task.attributes.hours_since_service = 0.005;
+  assert.match(c.thresholds(task), /0,005 heure \/ 0,01 heure/);
   assert.match(html,/width:100%/);
   assert.equal(c.thresholds({state:"unavailable"}),"");
 });
