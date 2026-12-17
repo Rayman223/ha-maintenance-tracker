@@ -111,6 +111,24 @@ async def test_due_notification_is_raised_once(
     assert len(events) == 1
 
 
+@pytest.mark.parametrize(("initial", "count"), [("450", 1), ("0", 0), ("unknown", 0)])
+async def test_initial_reading(
+    hass, detecting_entry, freezer, setup_integration, source_entity, initial, count
+):
+    """Count steady activity already present on setup exactly once."""
+    hass.states.async_set(source_entity, initial)
+    await setup_integration(detecting_entry)
+    await _advance(hass, freezer, 400)
+    await hass.config_entries.async_reload(detecting_entry.entry_id)
+    await _advance(hass, freezer, 200)
+    hass.states.async_set(source_entity, "0")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 200)
+    state = detecting_entry.runtime_data.data.appliance
+    assert state.cycles == count
+    assert state.runtime == pytest.approx(count * 600, abs=1)
+
+
 async def test_full_cycle_is_detected(
     hass: HomeAssistant,
     detecting_entry: MockConfigEntry,
