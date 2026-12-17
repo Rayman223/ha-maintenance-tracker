@@ -52,6 +52,23 @@ async def test_bulk_create(hass, manual_entry, setup_integration):
     assert len(hass.config_entries.async_get_entry(entry_id).subentries) == 2
 
 
+def test_pending_runtime():
+    """Only confirmed hours should survive a transfer, exactly once."""
+    from custom_components.appliance_care.transfer import parse_state
+
+    stamp = "2025-01-01T10:00:00+00:00"
+    item = {
+        "state": {"active_since": stamp, "runtime": 36034, "cycle_runtime": 70},
+        "tasks": [{"state": {"baseline_runtime": 36004, "last_service": stamp}}],
+    }
+    state, tasks = parse_state(item)
+    assert state.runtime == 35964
+    assert state.cycle_runtime == 0
+    assert tasks[0].baseline_runtime == 35964
+    again, _ = parse_state({"state": state.as_dict(), "tasks": []})
+    assert again.runtime == 35964
+
+
 async def test_restore_and_preview(hass, manual_entry, setup_integration):
     """Never overwrite the source appliance when restoring a backup."""
     await setup_integration(manual_entry)
