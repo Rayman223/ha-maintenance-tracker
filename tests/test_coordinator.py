@@ -499,3 +499,34 @@ async def test_manual_early_reminder_keeps_actions(
     assert token
     await coordinator.async_refresh()
     assert coordinator.data.tasks[key].token == token
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+async def test_vacation_before_delivery_hour(
+    manual_entry, setup_integration, freezer, cancel
+):
+    """Retain the resumption marker while still inside quiet hours."""
+    from homeassistant.util import dt as dt_util
+
+    freezer.move_to("2026-03-10 01:00:00+00:00")
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    await c.async_settings(
+        {
+            "hour": 22,
+            "vacation_until": (dt_util.now().date() + timedelta(days=1)).isoformat(),
+        }
+    )
+    await c.async_add_cycles(30)
+    if cancel:
+        await c.async_settings({"vacation_until": None})
+    else:
+        freezer.tick(timedelta(days=1))
+        await c.async_refresh()
+    assert not c.vacation_active
+    assert c.reminders["vacation_until"]
+    assert not c.data.tasks[_only_task(manual_entry)].token
+    await c.async_settings({"hour": 0})
+    assert c.data.tasks[_only_task(manual_entry)].token
+    await c.async_refresh()
+    assert c.reminders["vacation_until"] is None

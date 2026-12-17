@@ -276,7 +276,8 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 # Spread pending notifications over successive refreshes.
                 break
         else:
-            if resuming:
+            hour = self.reminders.get("hour")
+            if resuming and (hour is None or dt_util.now().hour >= hour):
                 self.reminders["vacation_until"] = None
                 changed = True
         if changed:
@@ -353,6 +354,12 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             for key, task in self._state.tasks.items():
                 if task.alert:
                     self.clear_alert(key)
+        if (
+            self.reminders.get("vacation_until")
+            and options.get("vacation_until", True) is None
+        ):
+            # Pace early returns just like scheduled returns.
+            options = {**options, "vacation_until": dt_util.now().date().isoformat()}
         self.reminders.update(options)
         if self.vacation_active:
             for key, task in self._state.tasks.items():
