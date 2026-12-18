@@ -1,0 +1,123 @@
+name: Home Assistant compatibility
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 0,2-6"
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    name: Resolve Home Assistant releases
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.resolve.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: resolve
+        env:
+          WEEKLY: ${{ github.event.schedule == '17 5 * * 1' }}
+        run: python3 scripts/compatibility/matrix.py >> "$GITHUB_OUTPUT"
+
+  compatibility:
+    needs: versions
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.versions.outputs.matrix) }}
+    name: HA ${{ matrix.channel }} ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: ${{ matrix.channel == 'beta' || matrix.channel == 'dev' }}
+    env:
+      CHANNEL: ${{ matrix.channel }}
+      SOURCE: ${{ matrix.source }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Prepare images and Chromium
+        id: prepare
+        run: |
+          image=ghcr.io/home-assistant/home-assistant
+          docker pull "$image:$SOURCE"
+          if [[ "$SOURCE" != "$TARGET" ]]; then docker pull "$image:$TARGET"; fi
+          python -m pip install 'playwright>=1.56,<2'
+          python -m playwright install --with-deps chromium
+      - name: Migration and Lovelace
+        run: python -u scripts/compatibility/upgrade.py "$SOURCE" "$TARGET"
+
+      - name: Resolve pytest plugin
+        id: resolve
+        if: ${{ !cancelled() && matrix.channel != 'dev' && steps.prepare.outcome == 'success' }}
+        run: python -m scripts.compatibility.plugin "$TARGET" "$CHANNEL" >> "$GITHUB_OUTPUT"
+      - name: Set up pytest Python
+        uses: actions/setup-python@v7
+        id: python
+        if: ${{ !cancelled() && steps.resolve.outputs.plugin != '' }}
+        with:
+          python-version: ${{ steps.resolve.outputs.python }}
+      - name: Install pytest dependencies
+        id: install
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        env:
+          PLUGIN: ${{ steps.resolve.outputs.plugin }}
+        run: |
+          python -m venv "$RUNNER_TEMP/pytest"
+          constraints=()
+          if [[ "$TARGET" == 2025.12.0 ]]; then constraints+=("pycares<5"); fi
+          "$RUNNER_TEMP/pytest/bin/python" -m pip install "homeassistant==$TARGET" \
+            "pytest-homeassistant-custom-component==$PLUGIN" "${constraints[@]}"
+      - name: Pytest
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          LITELLM_LOCAL_MODEL_COST_MAP: "True"
+        run: '"$RUNNER_TEMP/pytest/bin/python" -m pytest --no-cov'
+      - name: Summarize coverage
+        if: ${{ !cancelled() }}
+        env:
+          PLUGIN: ${{ steps.resolve.outputs.plugin }}
+        run: |
+          echo "### $CHANNEL · $SOURCE → $TARGET" >> "$GITHUB_STEP_SUMMARY"
+          echo "Pytest plugin — ${PLUGIN:-unavailable, see Docker results}" >> "$GITHUB_STEP_SUMMARY"
+
+  required:
+    name: Home Assistant compatibility checks
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    needs: [versions, compatibility]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require minimum and stable
+        env:
+          RESULT: ${{ needs.compatibility.result }}
+        run: test "$RESULT" = success
+
+  report:
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    needs: [versions, compatibility]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    concurrency: compatibility-issues
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const report = require('./scripts/compatibility/report.cjs')
+            await report({ github, context, core })

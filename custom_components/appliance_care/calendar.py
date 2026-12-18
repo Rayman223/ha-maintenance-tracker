@@ -22,6 +22,8 @@ class MaintenanceCalendar(MaintenanceEntity, CalendarEntity):
         rates = self.coordinator.usage_rates()
         events = []
         for key, progress in self.coordinator.data.progress.items():
+            if self.coordinator.archived(key):
+                continue
             deadline, estimated = next_due(progress, rates, now)
             if deadline and key in self.coordinator.config_entry.subentries:
                 start = dt_util.as_local(deadline).date()
