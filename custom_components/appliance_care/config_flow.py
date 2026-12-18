@@ -30,6 +30,7 @@ from .const import (
     CONF_POWER_THRESHOLD,
     CONF_SOURCE_ENTITY,
     CONF_WARN_RATIO,
+    CONFIG_VERSION,
     DEFAULT_IDLE_DEBOUNCE,
     DEFAULT_MIN_ACTIVE_DURATION,
     DEFAULT_NOTIFY,
@@ -73,6 +74,17 @@ def _required(key: str, default: Any) -> vol.Marker:
 def _detection_schema(mode: str, defaults: dict[str, Any]) -> vol.Schema:
     """Build the detection settings schema for the selected mode."""
     schema: dict[Any, Any] = {}
+
+    if mode == "counter":
+        return vol.Schema(
+            {
+                _required(
+                    CONF_SOURCE_ENTITY, defaults.get(CONF_SOURCE_ENTITY)
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain=["sensor"])
+                )
+            }
+        )
 
     schema[_required(CONF_SOURCE_ENTITY, defaults.get(CONF_SOURCE_ENTITY))] = (
         selector.EntitySelector(
@@ -203,7 +215,7 @@ def _validate_task(user_input: dict[str, Any]) -> dict[str, str]:
 class MaintenanceTrackerConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for one appliance."""
 
-    VERSION = 1
+    VERSION = CONFIG_VERSION
 
     def __init__(self) -> None:
         """Initialise the flow."""
