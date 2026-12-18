@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from dataclasses import replace
 from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from math import isfinite
 from typing import Any
+from uuid import uuid4
 
 from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.components import persistent_notification
@@ -49,6 +54,7 @@ from .const import (
     RUNTIME_TICK_SECONDS,
     SECONDS_PER_HOUR,
     STATUS_DUE_SOON,
+    STATUS_OK,
     STATUS_OVERDUE,
     STORAGE_VERSION,
     SUBENTRY_TYPE_TASK,
@@ -60,6 +66,7 @@ from .models import (
     TaskState,
     compute_progress,
 )
+from .storage import MaintenanceStore
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -94,12 +101,34 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             # no state change anywhere to trigger a refresh.
             update_interval=timedelta(minutes=RECOMPUTE_INTERVAL_MINUTES),
         )
-        self._store = Store[dict[str, Any]](
-            hass, STORAGE_VERSION, f"{DOMAIN}.{config_entry.entry_id}"
+        self._store = MaintenanceStore(
+            hass,
+            STORAGE_VERSION,
+            f"{DOMAIN}.{config_entry.entry_id}",
+            atomic_writes=True,
         )
+        self._journals = [
+            Store(
+                hass,
+                1,
+                f"{DOMAIN}.{config_entry.entry_id}.journal_{slot}",
+                atomic_writes=True,
+            )
+            for slot in (0, 1)
+        ]
+        self._journal_slot = None
+        self._journal_dirty = False
+        self._write_lock = asyncio.Lock()
+        self.counter_available = False
         self._state = MaintenanceData()
+        self._journal_index = None
         self.reminders = dict(reminders.DEFAULTS)
+        self.source_missing_since = None
+        self.last_good_reading = None
+        self.source_warning = False
         self.persistent_alerts: set[str] = set()
+        self._rates: tuple[date, tuple[float, float]] | None = None
+        self._calendar_refresh: datetime | None = None
         self._cancel_tick: CALLBACK_TYPE | None = None
         self._cancel_idle: CALLBACK_TYPE | None = None
 
@@ -145,6 +174,24 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
     async def async_setup(self) -> None:
         """Load persisted state, reconcile tasks and start cycle detection."""
         stored = await self._store.async_load() or {}
+        self.digest_since = stored.get("digest_since", dt_util.now().date().isoformat())
+        self.digest_sent = stored.get("digest_sent", {})
+        self._journal_slot = stored.get("journal_slot")
+        if self._journal_slot is not None:
+            if type(self._journal_slot) is not int or self._journal_slot not in (0, 1):
+                raise ValueError("Invalid journal slot")
+            journal = await self._journals[self._journal_slot].async_load()
+            if (
+                not isinstance(journal, dict)
+                or journal.keys() != stored["tasks"].keys()
+                or any(not isinstance(rows, list) for rows in journal.values())
+            ):
+                raise ValueError("Missing or incomplete maintenance journal")
+            for key, task in stored["tasks"].items():
+                task["history"] = journal[key]
+        else:
+            # Inline histories from existing installations migrate on first save.
+            self._journal_dirty = True
         self.reminders.update(stored.get("reminders", {}))
         self.messages = await self.hass.async_add_executor_job(
             reminders.messages, self.hass.config.language
@@ -161,9 +208,21 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 for subentry_id, data in stored.get("tasks", {}).items()
             },
         )
-        if self._reconcile_tasks():
+        if self._reconcile_tasks() or self._journal_dirty:
+            self._journal_dirty = True
             await self._async_save(immediate=True)
-        await self._async_restore_in_flight_cycle()
+        appliance = self._state.appliance
+        if self.detection_mode == "counter":
+            if appliance.active_since is not None:
+                self._discard_cycle()
+            self._read_counter(self.hass.states.get(self.source_entity_id))
+            await self._async_save()
+        else:
+            if appliance.counter_source:
+                appliance.counter_source = appliance.counter_reading = None
+                appliance.counter_reset = False
+                await self._async_save()
+            await self._async_restore_in_flight_cycle()
         self._async_start_detection()
 
     def _reconcile_tasks(self) -> bool:
@@ -214,6 +273,13 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             self._async_accumulate_runtime()
         self._async_stop_timers()
 
+    def timer_status(self) -> dict[str, bool]:
+        """Expose timer activity without callbacks, identifiers or timestamps."""
+        return {
+            "runtime": self._cancel_tick is not None,
+            "idle": self._cancel_idle is not None,
+        }
+
     def _async_stop_timers(self) -> None:
         """Cancel the runtime tick and the idle debounce."""
         if self._cancel_tick is not None:
@@ -227,52 +293,166 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         """Flush counters to disk before going away."""
         self._async_pause_detection()
         await self._async_save(immediate=True)
+        persistent_notification.async_dismiss(
+            self.hass, f"{DOMAIN}_source_{self.config_entry.entry_id}"
+        )
         await super().async_shutdown()
 
     # -- Persistence ---------------------------------------------------------
 
-    def _as_stored(self) -> dict[str, Any]:
+    def _as_stored(self, *, compact: bool = False) -> dict[str, Any]:
         return {
+            "digest_since": self.digest_since,
+            "digest_sent": self.digest_sent,
+            "journal_slot": None
+            if self._journal_dirty and not compact
+            else self._journal_slot,
             "reminders": self.reminders,
             "appliance": self._state.appliance.as_dict(),
             "tasks": {
-                subentry_id: task.as_dict()
+                subentry_id: task.as_dict(
+                    include_history=self._journal_dirty and not compact
+                )
                 for subentry_id, task in self._state.tasks.items()
             },
         }
 
     async def _async_save(self, *, immediate: bool = False) -> None:
         """Persist counters, debounced unless the write must not be lost."""
-        if immediate:
-            await self._store.async_save(self._as_stored())
-        else:
-            self._store.async_delay_save(self._as_stored, _SAVE_DELAY)
+        async with self._write_lock:
+            if self._journal_dirty:
+                # The old slot remains valid until the counter snapshot switches.
+                slot = 1 if self._journal_slot == 0 else 0
+                snapshot = self._as_stored(compact=True)
+                snapshot["journal_slot"] = slot
+                journal = {key: list(t.history) for key, t in self._state.tasks.items()}
+                try:
+                    await self._journals[slot].async_save(journal)
+                    if await self._journals[slot].async_load() != journal:
+                        raise OSError("Could not save maintenance history")
+                    await self._store.async_save(snapshot)
+                    saved = await self._store.async_load()
+                    if saved is None or saved.get("journal_slot") != slot:
+                        raise OSError("Could not save maintenance counters")
+                except BaseException:
+                    self._journal_dirty = True
+                    raise
+                self._journal_slot = slot
+                self._journal_dirty = journal != {
+                    k: t.history for k, t in self._state.tasks.items()
+                }
+            elif immediate:
+                await self._store.async_save(self._as_stored())
+            else:
+                self._store.async_delay_save(self._as_stored, _SAVE_DELAY)
+
+    async def async_save_digest(self):
+        """Persist successful deliveries before the next timer or restart."""
+        await self._async_save(immediate=True)
 
     async def async_remove_storage(self) -> None:
         """Delete persisted counters, when the appliance is removed."""
         await self._store.async_remove()
+        for journal in self._journals:
+            await journal.async_remove()
 
     # -- Refresh -------------------------------------------------------------
 
     async def _async_update_data(self) -> MaintenanceData:
         """Recompute every task's progress and raise due notifications."""
         now = dt_util.utcnow()
-        self._state.progress = {
-            subentry_id: compute_progress(
-                self._state.appliance, task, self.task_limits(subentry_id), now
+        self._check_source_health(now)
+        appliance = self._state.appliance
+        if (
+            appliance.active_since
+            and appliance.cycle_runtime < self._min_active_duration
+        ):
+            # Keep live readings visible but base alerts on confirmed usage.
+            appliance = replace(
+                appliance, runtime=max(0, appliance.runtime - appliance.cycle_runtime)
             )
-            for subentry_id, task in self._state.tasks.items()
-            if subentry_id in self.config_entry.subentries
-        }
+        previous = self._state.progress
+        current = {}
+        runtime_only = (
+            self._cancel_tick is not None
+            and self._calendar_refresh is not None
+            and (
+                self._calendar_refresh
+                <= now
+                < self._calendar_refresh + self.update_interval
+            )
+        )
+        if not runtime_only:
+            self._calendar_refresh = now
+        for key, task in self._state.tasks.items():
+            if key not in self.config_entry.subentries:
+                continue
+            limits = self.task_limits(key)
+            old = previous.get(key)
+            if (
+                runtime_only
+                and old
+                and limits.days
+                and not limits.cycles
+                and not limits.hours
+                and old.limits == limits
+                and old.last_service == task.last_service
+                and old.service_count == task.service_count
+                and old.last_note == task.last_note
+                and old.cycles_since
+                == max(0, self._state.appliance.cycles - task.baseline_cycles)
+                and self._can_wait(old, now)
+            ):
+                # Even calendar-only sensors publish the current meter reading.
+                hours = max(0, self._state.appliance.runtime - task.baseline_runtime)
+                current[key] = replace(
+                    old, hours_since=round(hours / SECONDS_PER_HOUR, 3)
+                )
+            else:
+                current[key] = compute_progress(appliance, task, limits, now)
+        self._state.progress = current
+        for key, p in self._state.progress.items():
+            if self.archived(key):
+                self._state.progress[key] = replace(p, status=STATUS_OK)
         changed = self._async_handle_due_tasks()
+        resuming = self.reminders.get("vacation_until") and not self.vacation_active
         for key, progress in self._state.progress.items():
+            task = self._state.tasks[key]
+            prior = task.token
             changed |= await reminders.deliver(
                 self, key, progress, self._state.tasks[key]
             )
+            if resuming and task.token and not prior:
+                # Spread pending notifications over successive refreshes.
+                break
+        else:
+            hour = self.reminders.get("hour")
+            if resuming and (hour is None or dt_util.now().hour >= hour):
+                self.reminders["vacation_until"] = None
+                changed = True
         if changed:
             # Remember that the alert was raised, so a restart does not repeat it.
             await self._async_save()
         return self._state
+
+    @staticmethod
+    def _can_wait(progress, now):
+        """Keep minute-level precision near local warning and due boundaries."""
+        if not progress.last_service:
+            return False
+        limits = progress.limits
+        days = limits.days
+        if progress.status not in (STATUS_DUE_SOON, STATUS_OVERDUE):
+            days = (
+                days - limits.warn_days
+                if limits.warn_days is not None
+                else days * limits.warn_ratio
+            )
+        # Recompute throughout the boundary day (including DST changes).
+        return (
+            dt_util.as_local(now).date()
+            - dt_util.as_local(progress.last_service).date()
+        ).days < int(days)
 
     def _async_handle_due_tasks(self) -> bool:
         """Fire events and notifications on entering the overdue state.
@@ -312,6 +492,9 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     async def async_restore(self, appliance, tasks, options):
         """Apply a validated snapshot to a newly created entry only."""
+        self._journal_dirty = True
+        self._journal_index = None
+        self._rates = self._calendar_refresh = None
         self._state.appliance = appliance
         self.reminders.update(options)
         for key, task in zip(self.config_entry.subentries, tasks, strict=True):
@@ -321,8 +504,27 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 task.baseline_cycles = appliance.cycles
                 task.baseline_runtime = appliance.runtime
             self._state.tasks[key] = task
+        if self.detection_mode == "counter":
+            self._read_counter(self.hass.states.get(self.source_entity_id))
         await self._async_save(immediate=True)
         await self.async_refresh()
+
+    def archived(self, key):
+        """Return effective visibility, preserving individual archive flags."""
+        return self._state.appliance.archived or self._state.tasks[key].archived
+
+    async def async_archive(self, key, archived):
+        """Keep all meter references and service records intact."""
+        target = self._state.appliance if key is None else self._state.tasks[key]
+        target.archived = archived
+        self._calendar_refresh = None
+        await self._async_commit()
+
+    @property
+    def vacation_active(self) -> bool:
+        """Pause delivery up to the start of the selected local day."""
+        until = self.reminders.get("vacation_until")
+        return bool(until and dt_util.now().date() < date.fromisoformat(until))
 
     async def async_settings(self, options):
         """Apply and persist notification preferences."""
@@ -337,7 +539,22 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             for key, task in self._state.tasks.items():
                 if task.alert:
                     self.clear_alert(key)
+        if (
+            self.reminders.get("vacation_until")
+            and options.get("vacation_until", True) is None
+        ):
+            # Pace early returns just like scheduled returns.
+            options = {**options, "vacation_until": dt_util.now().date().isoformat()}
+        if any(
+            options.get(k, self.reminders[k]) != self.reminders[k]
+            for k in ("frequency", "weekday")
+        ):
+            self.digest_since = dt_util.now().date().isoformat()
         self.reminders.update(options)
+        if self.vacation_active:
+            for key, task in self._state.tasks.items():
+                if task.alert:
+                    self.clear_alert(key)
         if not self.reminders["persistent"]:
             for key in self._state.tasks:
                 self._async_dismiss_notification(key)
@@ -351,13 +568,21 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         task.snooze_until = None
         self._async_dismiss_notification(key)
 
-    async def async_snooze(self, key):
-        """Postpone only the reminder until tomorrow morning."""
+    async def async_snooze(self, key, until: datetime | None = None):
+        """Postpone the reminder in local time, defaulting to tomorrow at nine."""
+        if until is None:
+            tomorrow = dt_util.now().date() + timedelta(days=1)
+            until = dt_util.start_of_local_day(tomorrow).replace(hour=9)
+        target = dt_util.as_utc(until)
+        if target <= dt_util.utcnow() or (
+            until.tzinfo is None
+            and dt_util.as_local(target).replace(tzinfo=None) != until
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="invalid_snooze"
+            )
         self.clear_alert(key)
-        tomorrow = dt_util.now().date() + timedelta(days=1)
-        self._state.tasks[key].snooze_until = dt_util.as_utc(
-            dt_util.start_of_local_day(tomorrow).replace(hour=9)
-        )
+        self._state.tasks[key].snooze_until = target
         await self._async_commit()
 
     async def _mobile_action(self, event):
@@ -396,14 +621,17 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     # -- Public actions ------------------------------------------------------
 
-    def _record_usage(self, cycles: int = 0, seconds: float = 0) -> None:
+    def _record_usage(
+        self, cycles: int = 0, seconds: float = 0, *, ended_at: datetime | None = None
+    ) -> None:
         """Aggregate completed cycles and explicit adjustments by local date."""
+        self._rates = None
         daily = self._state.appliance.daily
         today = dt_util.now().date()
-        key = today.isoformat()
+        key = (dt_util.as_local(ended_at).date() if ended_at else today).isoformat()
         prev = daily.get(key, [0, 0])
         daily[key] = [max(0, prev[0] + cycles), max(0, prev[1] + seconds)]
-        cutoff = (today - timedelta(days=365)).isoformat()
+        cutoff = (today - timedelta(days=3 * 366)).isoformat()
         for old in list(daily):
             if old < cutoff:
                 del daily[old]
@@ -448,10 +676,56 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                         )
         return list(result.values())
 
+    def comparisons(self, yearly: bool):
+        """Compare local calendar periods through the same day of each."""
+        import calendar
+
+        today = dt_util.now().date()
+        start = today.replace(day=1, month=1 if yearly else today.month)
+        prior = (start - timedelta(days=1)).replace(
+            day=1, month=1 if yearly else (start - timedelta(days=1)).month
+        )
+        month = today.month if yearly else prior.month
+        end = prior.replace(
+            month=month, day=min(today.day, calendar.monthrange(prior.year, month)[1])
+        )
+        rows = self.statistics((today - prior).days + 1)
+        tracked = date.fromisoformat(self._state.appliance.tracking_since)
+        tracked = max(tracked, date.fromisoformat(self._state.appliance.retained_since))
+        periods = []
+        for first, last in ((start, today), (prior, end)):
+            window = [
+                r for r in rows if first.isoformat() <= r["date"] <= last.isoformat()
+            ]
+            totals = {
+                k: round(sum(r[k] for r in window), 4)
+                for k in ("cycles", "hours", "cost", "services", "overdue")
+            }
+            categories = {}
+            for row in window:
+                for category, cost in row["categories"].items():
+                    categories[category] = round(categories.get(category, 0) + cost, 2)
+            periods.append(
+                {
+                    **totals,
+                    "categories": categories,
+                    "start": first.isoformat(),
+                    "end": last.isoformat(),
+                    "partial": tracked > first,
+                }
+            )
+        return {"name": self.config_entry.title, "periods": periods}
+
     def usage_rates(self) -> tuple[float, float]:
         """Estimate per-day usage over the last 30 observed calendar days."""
         appliance = self._state.appliance
         today = dt_util.now().date()
+        if self._rates is None or self._rates[0] != today:
+            self._rates = (today, self._compute_rates(appliance, today))
+        return self._rates[1]
+
+    @staticmethod
+    def _compute_rates(appliance, today):
         count = min(30, (today - date.fromisoformat(appliance.tracking_since)).days + 1)
         if count < 7:
             return 0, 0
@@ -459,17 +733,28 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             appliance.daily.get((today - timedelta(days=i)).isoformat(), [0, 0])
             for i in range(count)
         ]
-        return sum(r[0] for r in rows) / count, sum(
-            r[1] for r in rows
-        ) / count / SECONDS_PER_HOUR
+        # A recent week reacts to routine changes but keeps all weekdays.
+        weight = count + 7
+        recent = rows + rows[:7]
+        return sum(r[0] for r in recent) / weight, sum(
+            r[1] for r in recent
+        ) / weight / SECONDS_PER_HOUR
+
+    def _check_manual(self) -> None:
+        if self.detection_mode == "counter":
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="read_only_counter"
+            )
 
     async def async_add_cycles(self, count: int = 1) -> None:
         """Add (or subtract) cycles to the appliance counter."""
+        self._check_manual()
         self._record_usage(cycles=count)
         await self.async_set_cycles(self._state.appliance.cycles + count)
 
     async def async_set_cycles(self, count: int) -> None:
         """Set the lifetime cycle counter to an absolute value."""
+        self._check_manual()
         self._state.appliance.cycles = max(count, 0)
         await self._async_commit()
 
@@ -491,8 +776,10 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
     ) -> None:
         """Record a task as serviced: rebase its counters and clear the alert."""
         task = self._state.tasks.get(subentry_id)
-        if task is None:
-            return
+        if task is None or self.archived(subentry_id):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="invalid_task"
+            )
 
         when = dt_util.as_utc(serviced_at) if serviced_at else dt_util.utcnow()
         if when > dt_util.utcnow() or not 0 <= cost <= 1e9:
@@ -500,8 +787,18 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 translation_domain=DOMAIN, translation_key="invalid_service"
             )
         progress = self.data.progress[subentry_id]
+        if not task.history and not task.service_count and task.last_service:
+            task.original = {
+                "date": task.last_service.isoformat(),
+                "cycles": task.baseline_cycles,
+                "seconds": task.baseline_runtime,
+            }
+        self._journal_dirty = True
+        self._journal_index = None
         task.history.append(
             {
+                "record_id": uuid4().hex,
+                "seconds": self._state.appliance.runtime,
                 "date": when.isoformat(),
                 "note": note,
                 "part": part,
@@ -512,11 +809,15 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 "overdue": progress.is_overdue,
             }
         )
+        task.service_count += 1
+        if len(task.history) > 1 and task.last_service and when < task.last_service:
+            # A historical entry must not rebase current usage or clear alerts.
+            await self._async_commit()
+            return
         task.baseline_cycles = self._state.appliance.cycles
         task.baseline_runtime = self._state.appliance.runtime
         task.usage_due = None
         task.last_service = when
-        task.service_count += 1
         task.last_note = note
         task.notified = False
 
@@ -534,25 +835,106 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         )
         await self._async_commit()
 
+    async def async_correct_record(self, key, record_id, changes):
+        """Edit or remove one record and restore the latest active baseline."""
+        task = self._state.tasks[key]
+        rows = list(task.history)
+        index = next(
+            (i for i, row in enumerate(rows) if row["record_id"] == record_id), None
+        )
+        if index is None:
+            raise ValueError("Unknown record")
+
+        def latest(items):
+            return max(
+                reversed(items),
+                key=lambda r: datetime.fromisoformat(r["date"]),
+                default=None,
+            )
+
+        # Legacy backdated entries could set a reference older than max(date).
+        active = next(
+            (
+                r
+                for r in reversed(rows)
+                if datetime.fromisoformat(r["date"]) == task.last_service
+            ),
+            None,
+        )
+        before = active or latest(rows)
+        edited = rows[index]
+        if changes is None:
+            rows.pop(index)
+        else:
+            rows[index] = {**rows[index], **changes}
+        if (changes is None and edited is before) or (
+            changes is not None and rows[index]["date"] != edited["date"]
+        ):
+            current = latest(rows)
+        else:
+            current = next(r for r in rows if r["record_id"] == before["record_id"])
+        if current is None and not task.original:
+            raise ValueError("No previous meter reference")
+        if current is None or (before["record_id"], before["date"]) != (
+            current["record_id"],
+            current["date"],
+        ):
+            ref = current or task.original
+            task.last_service = dt_util.as_utc(datetime.fromisoformat(ref["date"]))
+            task.baseline_cycles = ref["cycles"]
+            task.baseline_runtime = (
+                ref["seconds"] if "seconds" in ref else ref["hours"] * SECONDS_PER_HOUR
+            )
+            task.usage_due = None
+            task.notified = False
+            self.clear_alert(key)
+        task.last_note = current["note"] if current else None
+        self._journal_dirty = True
+        self._journal_index = None
+        task.history = rows
+        if changes is None:
+            task.service_count = max(0, task.service_count - 1)
+        await self._async_commit()
+
     def journal(
         self, query: str = "", offset: int = 0, limit: int = 30
     ) -> dict[str, Any]:
         """Filter before pagination, keeping the complete journal out of HA states."""
-        records = []
-        for key, task in self._state.tasks.items():
-            if key not in self.config_entry.subentries:
-                continue
-            for record in task.history:
-                row = {**record, "task": self.task_title(key), "subentry_id": key}
-                if (
-                    query.casefold()
+        if self._journal_index is None:
+            self._journal_index = sorted(
+                (
+                    (key, record)
+                    for key, task in self._state.tasks.items()
+                    for record in task.history
+                ),
+                key=lambda pair: pair[1]["date"],
+                reverse=True,
+            )
+        needle = query.casefold()
+        records = self._journal_index
+        if needle or self._state.tasks.keys() != self.config_entry.subentries.keys():
+            records = [
+                (key, row)
+                for key, row in records
+                if key in self.config_entry.subentries
+                and (
+                    not needle
+                    or needle
                     in " ".join(
-                        str(row.get(k) or "") for k in ("task", "note", "part", "date")
+                        [
+                            self.task_title(key),
+                            row.get("note") or "",
+                            row.get("part") or "",
+                            row["date"],
+                        ]
                     ).casefold()
-                ):
-                    records.append(row)
-        records.sort(key=lambda row: row["date"], reverse=True)
-        return {"total": len(records), "rows": records[offset : offset + limit]}
+                )
+            ]
+        rows = [
+            {**row, "task": self.task_title(key), "subentry_id": key}
+            for key, row in records[offset : offset + limit]
+        ]
+        return {"total": len(records), "rows": rows}
 
     async def _async_commit(self) -> None:
         """Persist and publish the new state to the entities."""
@@ -560,6 +942,47 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         await self.async_refresh()
 
     # -- Cycle detection -----------------------------------------------------
+
+    def _check_source_health(self, now):
+        """Check availability, never infer failure from an unchanged value."""
+        source = self.source_entity_id
+        delay = self.reminders["source_timeout"]
+        tag = f"{DOMAIN}_source_{self.config_entry.entry_id}"
+        state = self.hass.states.get(source) if source else None
+        valid = state is not None and state.state not in _IGNORED_STATES
+        if valid and self.detection_mode != DETECTION_MODE_STATE:
+            try:
+                value = float(state.state)
+                valid = isfinite(value) and (
+                    self.detection_mode != "counter"
+                    or (value >= 0 and value.is_integer())
+                )
+            except ValueError:
+                valid = False
+        if valid:
+            self.last_good_reading = now
+        if valid or not delay or not source:
+            self.source_missing_since = None
+            if self.source_warning:
+                persistent_notification.async_dismiss(self.hass, tag)
+                self.source_warning = False
+            return
+        self.source_missing_since = self.source_missing_since or now
+        if not self.source_warning and now - self.source_missing_since >= timedelta(
+            minutes=delay
+        ):
+            self.source_warning = True
+            last = (
+                dt_util.as_local(self.last_good_reading).isoformat()
+                if self.last_good_reading
+                else self.messages["never"]
+            )
+            persistent_notification.async_create(
+                self.hass,
+                self.messages["source_warning"].format(source=source, last=last),
+                title=self.config_entry.title,
+                notification_id=tag,
+            )
 
     def _is_active(self, state: Any) -> bool | None:
         """Return whether the source reads as running.
@@ -579,6 +1002,8 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 value = float(state.state)
             except (TypeError, ValueError):
                 return None
+            if not isfinite(value):
+                return None
             threshold = float(
                 self._options.get(CONF_POWER_THRESHOLD, DEFAULT_POWER_THRESHOLD)
             )
@@ -590,6 +1015,13 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         """Resume or close a cycle that was running when Home Assistant stopped."""
         appliance = self._state.appliance
         if appliance.active_since is None:
+            source = self.source_entity_id
+            if source and self._is_active(self.hass.states.get(source)):
+                # Observe from now, never credit the interval before startup.
+                appliance.active_since = appliance.last_tick = dt_util.utcnow()
+                appliance.cycle_runtime = 0.0
+                self._async_schedule_tick()
+                await self._async_save()
             return
 
         source = self.source_entity_id
@@ -612,8 +1044,50 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         # It stopped while we were down: close it at the last accounted instant.
         await self._async_finish_cycle(ended_at=appliance.last_tick)
 
+    def _read_counter(self, state: Any) -> bool:
+        """Track positive deltas separately from the machine's lifetime total."""
+        appliance = self._state.appliance
+        if appliance.counter_source != self.source_entity_id:
+            appliance.counter_source = self.source_entity_id
+            appliance.counter_reading = None
+            appliance.counter_reset = False
+        was_available = self.counter_available
+        self.counter_available = False
+        if not state or appliance.counter_reset:
+            return was_available
+        try:
+            value = Decimal(state.state)
+        except InvalidOperation:
+            return was_available
+        if not value.is_finite() or not 0 <= value < 2**63 or value != int(value):
+            return was_available
+        self.counter_available = True
+        reading = int(value)
+        previous = appliance.counter_reading
+        if reading == previous:
+            return not was_available
+        if previous is not None:
+            if reading < previous:
+                # A replacement or reset needs an explicit new baseline.
+                self.counter_available = False
+                appliance.counter_reset = True
+                return True
+            delta = reading - previous
+            appliance.cycles += delta
+            self._record_usage(cycles=delta)
+        appliance.counter_reading = reading
+        return True
+
     async def _async_source_changed(self, event: Event[EventStateChangedData]) -> None:
         """React to the source entity, driving the cycle state machine."""
+        if self.detection_mode == "counter":
+            if self._read_counter(event.data["new_state"]):
+                await self._async_commit()
+            return
+        prior = (self.source_warning, self.source_missing_since)
+        self._check_source_health(dt_util.utcnow())
+        if prior != (self.source_warning, self.source_missing_since):
+            self.async_update_listeners()
         active = self._is_active(event.data["new_state"])
         if active is None:
             if self._cancel_tick is not None:
@@ -733,7 +1207,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
         appliance.cycles += 1
         cycle_runtime = appliance.cycle_runtime
-        self._record_usage(1, cycle_runtime)
+        self._record_usage(1, cycle_runtime, ended_at=ended_at)
         self._clear_cycle()
 
         _LOGGER.debug(
