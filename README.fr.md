@@ -4,13 +4,15 @@
 
 [English](README.md) · [Sauvegardes et imports](#sauvegardes-et-imports) · [Traductions](CONTRIBUTING.md)
 
+[![Compatibilité Home Assistant](https://github.com/Rayman223/ha-maintenance-tracker/actions/workflows/compatibility.yml/badge.svg?branch=main)](https://github.com/Rayman223/ha-maintenance-tracker/actions/workflows/compatibility.yml)
+
 Suivez les entretiens de la maison selon le nombre de cycles, le temps de fonctionnement ou une date. Vous pouvez combiner ces trois critères. Le premier seuil atteint déclenche l’entretien.
 
-> **Bêta 0.1.0** · Utilisez une installation neuve d’Appliance Care pour vos essais.
+> **Préversion 0.2.0-beta.1** · Utilisez une installation neuve d’Appliance Care pour vos essais.
 
 ## Installation
 
-Home Assistant **2025.12.0** ou supérieur est requis. La carte est incluse.
+Home Assistant **2025.12.0** ou supérieur est requis. La carte est incluse. Le [contrôle de compatibilité](CONTRIBUTING.md#home-assistant-compatibility) vérifie la migration depuis la version mensuelle précédente et le fonctionnement de la carte dans Chromium.
 
 1. Dans HACS, ouvrez le menu puis **Dépôts personnalisés**. Ajoutez `https://github.com/Rayman223/ha-maintenance-tracker` dans la catégorie **Intégration**.
 2. Téléchargez **Appliance Care** et redémarrez Home Assistant. Pour tester une branche avant sa publication, copiez le dossier `custom_components/appliance_care` de la branche dans `config/custom_components/` puis redémarrez.
@@ -57,3 +59,7 @@ Les modes **Compact** et **Badge** affichent jusqu’à huit tâches. Le délai 
 Pour une automatisation ou un tag NFC, utilisez l’identifiant affiché dans **Autres actions** avec `appliance_care.mark_serviced`. Les [exemples et la liste des actions](README.md#services) détaillent le ciblage et les permissions.
 
 Les traductions française et anglaise sont fournies. Le [guide de contribution](CONTRIBUTING.md) explique comment ajouter une langue sans modifier le code.
+
+## Compteur intégré
+
+Choisissez **Compteur de cycles** et le capteur du total des cycles. Le premier relevé valide sert de référence. La carte affiche le total machine (`counter_reading`). Le capteur de l’intégration cumule les hausses et chaque tâche suit ses propres cycles depuis l’entretien (`cycles_since_service`). Les corrections manuelles sont désactivées. La durée ne peut pas être déduite. Si le total baisse (`counter_reset`), le suivi se suspend. Pour resynchroniser, enregistrez le mode manuel dans les options puis sélectionnez à nouveau le compteur. La progression est conservée.
