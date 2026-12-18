@@ -4,13 +4,15 @@
 
 [English](README.md) · [Sauvegardes et imports](#sauvegardes-et-imports) · [Traductions](CONTRIBUTING.md)
 
+[![Compatibilité Home Assistant](https://github.com/Rayman223/ha-maintenance-tracker/actions/workflows/compatibility.yml/badge.svg?branch=main)](https://github.com/Rayman223/ha-maintenance-tracker/actions/workflows/compatibility.yml)
+
 Suivez les entretiens de la maison selon le nombre de cycles, le temps de fonctionnement ou une date. Vous pouvez combiner ces trois critères. Le premier seuil atteint déclenche l’entretien.
 
-> **Bêta 0.1.0** · Utilisez une installation neuve d’Appliance Care pour vos essais.
+> **Préversion 0.2.0-beta.1** · Utilisez une installation neuve d’Appliance Care pour vos essais.
 
 ## Installation
 
-Home Assistant **2025.12.0** ou supérieur est requis. La carte est incluse.
+Home Assistant **2025.12.0** ou supérieur est requis. La carte est incluse. Le [contrôle de compatibilité](CONTRIBUTING.md#home-assistant-compatibility) vérifie la migration depuis la version mensuelle précédente et le fonctionnement de la carte dans Chromium.
 
 1. Dans HACS, ouvrez le menu puis **Dépôts personnalisés**. Ajoutez `https://github.com/Rayman223/ha-maintenance-tracker` dans la catégorie **Intégration**.
 2. Téléchargez **Appliance Care** et redémarrez Home Assistant. Pour tester une branche avant sa publication, copiez le dossier `custom_components/appliance_care` de la branche dans `config/custom_components/` puis redémarrez.
@@ -29,14 +31,19 @@ Choisissez plusieurs **Entretiens suggérés** ou saisissez un nom. Pour nettoye
 
 ## Suivi au quotidien
 
+- Le gestionnaire affiche la prochaine échéance, signale les estimations et détaille chaque seuil avec une barre de progression.
 - Cliquez sur un état ou une priorité pour filtrer la liste. Cliquez à nouveau pour retirer le filtre. Vous pouvez aussi rechercher un nom, une instruction ou une catégorie.
-- **Effectué** permet de confirmer la date, de saisir une note, une pièce et un coût. Les compteurs de l’appareil restent inchangés. Pour une intervention antidatée, les relevés utilisés sont ceux du jour de saisie.
+- **Sélectionner des entretiens** permet de confirmer plusieurs interventions ou de reporter les rappels actifs. Le bilan détaille chaque résultat.
+- **Effectué** permet de confirmer la date, de saisir une note, une pièce et un coût. Les compteurs de l’appareil restent inchangés. Pour une intervention antidatée, les relevés utilisés sont ceux du jour de saisie. Une intervention antérieure au dernier entretien enregistré complète uniquement le journal, les coûts et le nombre d’interventions.
 - **Autres actions** permet de modifier, dupliquer ou supprimer une tâche. La suppression efface également son historique. Exportez d’abord une sauvegarde si vous souhaitez le conserver.
+- **Fiche appareil** regroupe les compteurs et les échéances. Les administrateurs voient les cinq dernières interventions et leurs coûts.
 - **Notifications** permet de choisir les préalertes, l’heure locale, les notifications persistantes et les téléphones. Le report décale le rappel au lendemain à 9 h.
-- **Calendrier** distingue les dates prévues des estimations. Les prévisions d’usage nécessitent au moins sept jours de suivi. Une entité calendrier est également disponible par appareil.
+- **Calendrier** distingue les dates prévues des estimations. Les prévisions d’usage nécessitent au moins sept jours de suivi. Sur les trente derniers jours observés, les sept plus récents comptent double pour réagir à un changement de rythme. Deux cycles par jour durant la dernière semaine après 23 jours sans utilisation donnent 0,76 cycle par jour au lieu de 0,47. À rythme constant, la moyenne reste identique. Une entité calendrier est également disponible par appareil.
 - **Historique** permet de rechercher une intervention. **Statistiques** regroupe les cycles, les heures, les interventions et les dépenses sur 7, 30 ou 365 jours. Seuls les montants dans la devise actuelle de Home Assistant sont additionnés.
 
 ## Sauvegardes et imports
+
+La configuration et les sauvegardes JSON restent en version 1. Le stockage interne passe en version 3 et sépare le journal des compteurs. Les données des versions 1 et 2 sont validées avant remplacement atomique. Conservez une sauvegarde avant mise à jour. Une ancienne version ne peut pas relire directement le nouveau stockage.
 
 **Sauvegarde JSON** exporte tous les appareils chargés. **Importer** permet de prévisualiser puis de choisir les appareils à restaurer. Les noms déjà présents sont ignorés. **Exporter en CSV** fournit le journal pour un tableur.
 
@@ -46,7 +53,13 @@ Vous pouvez aussi importer le registre JSON de Maintenance Tracker de thanhn062.
 
 Gardez les exports privés. Ne chargez jamais une sauvegarde complète de Home Assistant ou le fichier `core.config_entries` dans la carte.
 
+## Diagnostic
+
+Dans **Paramètres → Appareils et services → Appliance Care**, ouvrez le menu de l’entrée et téléchargez les diagnostics. Le rapport de l’intégration contient les versions, le mode de détection, la disponibilité de la source, les minuteries et des nombres agrégés. Il omet les noms, identifiants, notes, relevés, coûts, destinataires et jetons. Vérifiez le fichier complet avant partage.
+
 ## Affichage
+
+Regroupez les tâches par appareil, catégorie, pièce ou urgence. Les filtres restent dans ce navigateur pour chaque compte et carte. Donnez des valeurs `preference_id` différentes à deux cartes identiques. **Réinitialiser les filtres** efface aussi la recherche.
 
 | Gestionnaire | Vue compacte et badges |
 | --- | --- |
@@ -57,3 +70,7 @@ Les modes **Compact** et **Badge** affichent jusqu’à huit tâches. Le délai 
 Pour une automatisation ou un tag NFC, utilisez l’identifiant affiché dans **Autres actions** avec `appliance_care.mark_serviced`. Les [exemples et la liste des actions](README.md#services) détaillent le ciblage et les permissions.
 
 Les traductions française et anglaise sont fournies. Le [guide de contribution](CONTRIBUTING.md) explique comment ajouter une langue sans modifier le code.
+
+## Compteur intégré
+
+Choisissez **Compteur de cycles** et le capteur du total des cycles. Le premier relevé valide sert de référence. La carte affiche le total machine (`counter_reading`). Le capteur de l’intégration cumule les hausses et chaque tâche suit ses propres cycles depuis l’entretien (`cycles_since_service`). Les corrections manuelles sont désactivées. La durée ne peut pas être déduite. Si le total baisse (`counter_reset`), le suivi se suspend. Pour resynchroniser, enregistrez le mode manuel dans les options puis sélectionnez à nouveau le compteur. La progression est conservée.

@@ -50,6 +50,9 @@ def _dump_dt(value: datetime | None) -> str | None:
 class ApplianceState:
     """Persisted lifetime counters and in-flight cycle bookkeeping."""
 
+    counter_source: str | None = None
+    counter_reading: int | None = None
+    counter_reset: bool = False
     cycles: int = 0
     runtime: float = 0.0
     """Cumulated runtime, in seconds."""
@@ -71,6 +74,9 @@ class ApplianceState:
     def from_dict(cls, data: dict[str, Any]) -> Self:
         """Restore from storage."""
         return cls(
+            counter_source=data.get("counter_source"),
+            counter_reading=data.get("counter_reading"),
+            counter_reset=data.get("counter_reset", False),
             daily=dict(data.get("daily", {})),
             tracking_since=data.get("tracking_since")
             or dt_util.now().date().isoformat(),
@@ -84,6 +90,9 @@ class ApplianceState:
     def as_dict(self) -> dict[str, Any]:
         """Serialise for storage."""
         return {
+            "counter_source": self.counter_source,
+            "counter_reading": self.counter_reading,
+            "counter_reset": self.counter_reset,
             "daily": self.daily,
             "tracking_since": self.tracking_since,
             "cycles": self.cycles,
@@ -130,15 +139,15 @@ class TaskState:
             notified=bool(data.get("notified", False)),
         )
 
-    def as_dict(self) -> dict[str, Any]:
-        """Serialise for storage."""
+    def as_dict(self, *, include_history: bool = True) -> dict[str, Any]:
+        """Serialise for storage or portable backups."""
         return {
             "baseline_cycles": self.baseline_cycles,
             "baseline_runtime": self.baseline_runtime,
             "last_service": _dump_dt(self.last_service),
             "service_count": self.service_count,
             "last_note": self.last_note,
-            "history": list(self.history),
+            **({"history": list(self.history)} if include_history else {}),
             "usage_due": _dump_dt(self.usage_due),
             "sent_targets": sorted(self.sent_targets),
             "alert": self.alert,
