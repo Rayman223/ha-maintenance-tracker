@@ -207,5 +207,7 @@
   "backups": "Automatic backups",
   "backup_failed": "Backup failed. Check storage and logs.",
   "off": "Off",
-  "keep": "Backups to keep"
+  "keep": "Backups to keep",
+  "library": "My templates",
+  "save_template": "Save as template"
 }

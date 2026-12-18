@@ -184,6 +184,21 @@ async def test_archive(hass, manual_entry, setup_integration):
     assert c.data.progress[key].is_overdue
 
 
+async def test_templates(hass, manual_entry, setup_integration):
+    """Reject duplicate names and private fields before modifying the library."""
+    import voluptuous as vol
+
+    await setup_integration(manual_entry)
+    t = {"name": "Filter", "limit_cycles": 12}
+    await query(hass, "templates", {"templates": [t]})
+    with pytest.raises(ServiceValidationError):
+        await query(hass, "templates", {"templates": [t]})
+    with pytest.raises(vol.Invalid):
+        await query(hass, "templates", {"templates": [{**t, "history": []}]})
+    assert await query(hass, "templates", {}) == [t]
+    assert await query(hass, "templates", {"remove": "Filter"}) == []
+
+
 async def test_batch(hass, manual_entry, setup_integration):
     """Add two presets to the same entry and retain the original one."""
     await setup_integration(manual_entry)
@@ -469,3 +484,22 @@ async def test_interrupted_publication(hass, manual_entry, setup_integration, fr
     await restarted.tick(None)
     assert await restarted._file(staged).async_load() is None
     assert (await restarted.read(first))["format"] == "appliance_care"
+
+
+async def test_template_storage_failure(hass):
+    """Prevent destructive empty replacements and false success on write failure."""
+    from unittest.mock import patch
+
+    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.helpers.storage import Store
+
+    t = {"name": "Filter", "limit_days": 30}
+    await query(hass, "templates", {"templates": [t]})
+    with pytest.raises(ServiceValidationError):
+        await query(hass, "templates", {"replace": "Filter", "templates": []})
+    with (
+        patch.object(Store, "async_save"),
+        pytest.raises(HomeAssistantError, match="write failed"),
+    ):
+        await query(hass, "templates", {"remove": "Filter"})
+    assert await query(hass, "templates", {}) == [t]

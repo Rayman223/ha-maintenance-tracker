@@ -439,3 +439,10 @@ test("new tasks cannot target archived appliances", () => {
   assert.doesNotMatch(html, /Washer|Retired|value="general"/);
   assert.match(html, /value="new"/);
 });
+
+test("grouping templates preserves an empty category", () => {
+  const c = new Card();
+  c.library = [{name:"Test filter",category:"",limit_days:5}];
+  assert.match(c.templates(), /Test filter/);
+  assert.equal(c.presets.at(-1).category,"");
+});

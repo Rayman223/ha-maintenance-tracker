@@ -207,5 +207,7 @@
   "backups": "Sauvegardes automatiques",
   "backup_failed": "Échec de sauvegarde. Vérifiez le stockage et les journaux.",
   "off": "Désactivé",
-  "keep": "Sauvegardes à conserver"
+  "keep": "Sauvegardes à conserver",
+  "library": "Mes modèles",
+  "save_template": "Enregistrer un modèle"
 }

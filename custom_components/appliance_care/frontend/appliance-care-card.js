@@ -402,7 +402,7 @@ function registerCards() {
           name = esc(t.config.name);
         if (action === "options") {
           this.panel = () =>
-            `<h3>${name}</h3><small>${this.t("ref")} · ${ref}</small>${["edit", "duplicate", "delete"].map((k) => button(k, this.t(k), id)).join("")}${button("cancel", this.t("cancel"))}`;
+            `<h3>${name}</h3><small>${this.t("ref")} · ${ref}</small>${["edit", "duplicate", "save_template", "delete"].map((k) => button(k, this.t(k), id)).join("")}${button("cancel", this.t("cancel"))}`;
         } else {
           this.panel =
             () => `<form data-kind="${action}" data-id="${ref}"><h3>${name}</h3>
@@ -437,6 +437,11 @@ function registerCards() {
       const kind = form.dataset.kind,
         id = form.dataset.id,
         d = new FormData(form);
+      if (kind === "template") {
+        await this.rpc("templates", d.has("remove") ? {remove:d.get("remove")} :
+          {templates:[this.readTask(form)],...(id ? {replace:id} : {})});
+        return this.act("library");
+      }
       if (kind === "record") {
         const {row, date, remove} = this.pendingRecord;
         const changes = Object.fromEntries(d);
@@ -564,13 +569,15 @@ function registerCards() {
         icon: "mdi:" + symbol,
         ["limit_" + type]: n,
       }));
+      for (const [i,t] of (this.library || []).entries())
+        this.presets.push({...t,key:"custom_"+i});
       return `<details><summary>${this.t("templates")}</summary><small>${this.t("template_help")}</small>${unique(
-        this.presets.map((t) => t.category),
+        this.presets.map((t) => t.category || this.t("general")),
       )
         .map(
           (c) =>
             `<h3>${esc(c)}</h3>${this.presets
-              .filter((t) => t.category === c)
+              .filter((t) => (t.category || this.t("general")) === c)
               .map(
                 (t) =>
                   `<label><input type="checkbox" name="preset" value="${t.key}"> ${icon(t.icon)} ${esc(t.name)}</label>`,
@@ -737,6 +744,7 @@ function registerCards() {
     async extra(action, id) {
       if (action !== "add") return this.taskAction(action, id);
       const list = await this.refreshCatalog();
+      this.library = await this.rpc("templates");
       this.panel = () => `<form data-kind="create">
    <h3>${this.t("add")}</h3>
    ${this.groupOptions(list)}
@@ -837,6 +845,7 @@ function registerCards() {
           (old.user?.is_admin && !hass.user?.is_admin))
       ) {
         this.panel = null;
+        this.library = this.presets = [];
         this.pendingRecord = null;
         this.catalog = [];
         this.result =
@@ -1306,7 +1315,7 @@ function registerCards() {
     }
     menu() {
       return this.admin
-        ? ["settings", "archives", "backups", "download", "csv", "import"]
+        ? ["settings", "library", "archives", "backups", "download", "csv", "import"]
             .map((k) => button(k, this.t(k)))
             .join("")
         : "";
@@ -1438,6 +1447,14 @@ function registerCards() {
         this.offset = 0;
         this.run(() => this.details());
       }
+      if (el.name === "templates_file" && el.files[0])
+        return this.run(async () => {
+          const doc = JSON.parse(await el.files[0].text());
+          if (doc.format !== "appliance_care_templates" || doc.version !== 1 ||
+              !Array.isArray(doc.templates)) throw Error();
+          await this.rpc("templates",{templates:doc.templates});
+          return this.act("library");
+        });
       if (el.type === "file" && el.files[0])
         return this.run(() => this.previewImport(el.files[0]));
       this.changedField(el);
@@ -1495,6 +1512,32 @@ function registerCards() {
     }
     async act(action, id) {
       switch (action) {
+        case "library": {
+          const items = this.library = await this.rpc("templates");
+          this.panel = () => `<h3>${this.t("library")}</h3>
+            ${button("new_template",this.t("save_template"))}
+            ${items.map((t,i)=>`<header>${esc(t.name)} ${button("edit_template",this.t("edit"),i)} ${button("remove_template",this.t("delete"),i)}</header>`).join("")}
+            ${button("download_templates",this.t("download"))}
+            <label>${this.t("import")}<input type="file" name="templates_file" accept=".json"></label>
+            ${button("cancel",this.t("back"))}`;
+          return this._render();
+        }
+        case "download_templates":
+          return download("templates.json",JSON.stringify({format:"appliance_care_templates",version:1,templates:this.library}),"application/json");
+        case "remove_template":
+        case "new_template":
+        case "save_template":
+        case "edit_template": {
+          const t = action === "save_template" ?
+            this.catalog.flatMap(e=>e.tasks).find(t=>t.sensor===id).config :
+            action === "new_template" ? {} : this.library[+id];
+          const prior = action === "edit_template" ? t.name : "";
+          this.panel = () => `<form data-kind="template" data-id="${esc(prior)}">
+            ${action === "remove_template" ? this.t("delete")+" · "+esc(t.name)+
+            `<input type="hidden" name="remove" value="${esc(t.name)}">` : this.taskFields(t,true)}
+            ${this.submitButtons()}</form>`;
+          return this._render();
+        }
         case "appliance_view":
           return this.applianceView(id);
         case "info":
