@@ -43,6 +43,7 @@ Choisissez plusieurs **Entretiens suggérés** ou saisissez un nom. Pour nettoye
 - Le résumé quotidien ou hebdomadaire regroupe les entretiens par destinataire à l’heure choisie (9 h par défaut). Le mode immédiat reste le réglage initial.
 - **Calendrier** distingue les dates prévues des estimations. Les prévisions d’usage nécessitent au moins sept jours de suivi. Sur les trente derniers jours observés, les sept plus récents comptent double pour réagir à un changement de rythme. Deux cycles par jour durant la dernière semaine après 23 jours sans utilisation donnent 0,76 cycle par jour au lieu de 0,47. À rythme constant, la moyenne reste identique. Une entité calendrier est également disponible par appareil.
 - Les administrateurs peuvent modifier ou annuler une intervention depuis le journal. L’annulation du seul relevé ancien est bloquée si la référence initiale manque.
+- Les statistiques du gestionnaire global comparent le mois ou l’année en cours à la période précédente jusqu’au jour équivalent. Les dates affichées indiquent la période couverte. Les jours déjà purgés ne peuvent pas être reconstruits.
 - **Historique** permet de rechercher une intervention. **Statistiques** regroupe les cycles, les heures, les interventions et les dépenses sur 7, 30 ou 365 jours. Seuls les montants dans la devise actuelle de Home Assistant sont additionnés.
 
 Une alerte persistante indique les sources indisponibles après 60 minutes de suivi continu. Réglez le délai dans Notifications, ou indiquez 0 pour désactiver ce contrôle. Un relevé stable reste valide.

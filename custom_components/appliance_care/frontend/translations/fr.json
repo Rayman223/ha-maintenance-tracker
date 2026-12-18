@@ -200,5 +200,8 @@
   "vacation_until": "Vacances jusqu’au (effacer pour reprendre)",
   "vacation_all": "Appliquer uniquement les vacances à tous les appareils",
   "source_warning": "Source {source} indisponible. Dernière lecture fiable le {last}.",
-  "source_timeout": "Délai d’alerte du capteur en minutes (0 désactive)"
+  "source_timeout": "Délai d’alerte du capteur en minutes (0 désactive)",
+  "monthly": "Tous les appareils par mois",
+  "yearly": "Tous les appareils par année",
+  "partial": "Suivi incomplet"
 }

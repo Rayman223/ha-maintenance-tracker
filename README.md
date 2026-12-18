@@ -182,6 +182,8 @@ explicitly configured counter.
 
 Select **Appliance details** to inspect counters and deadlines. Administrators can also see the last five services and costs.
 
+Global Statistics compares the current month or year with the preceding period through the equivalent day. Only current-currency costs count. Daily totals are retained for three years going forward.
+
 ## Backups and imports
 
 Configuration and portable backups remain at version 1. Internal storage version 3 separates histories from counters and reads versions 1 and 2. Validation precedes atomic replacement. Keep a backup before upgrading. An older installation cannot read version 3 directly.

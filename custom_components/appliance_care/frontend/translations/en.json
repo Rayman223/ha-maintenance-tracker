@@ -200,5 +200,8 @@
   "vacation_until": "Vacation until (clear to resume)",
   "vacation_all": "Apply only vacation dates to all appliances",
   "source_warning": "Source {source} unavailable. Last successful check {last}.",
-  "source_timeout": "Source warning delay in minutes (0 disables)"
+  "source_timeout": "Source warning delay in minutes (0 disables)",
+  "monthly": "All devices by month",
+  "yearly": "All devices by year",
+  "partial": "Incomplete tracking"
 }
