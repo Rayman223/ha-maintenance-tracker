@@ -170,5 +170,10 @@
   "counter": "Compteur de cycles (capteur cumulatif)",
   "counter_reset": "Compteur en baisse. Enregistrez le mode manuel puis sélectionnez à nouveau le compteur.",
   "deadline": "Prochaine échéance",
-  "no_forecast": "Date non estimable"
+  "no_forecast": "Date non estimable",
+  "group_by": "Regrouper par",
+  "area": "Pièce",
+  "ungrouped": "Non classé",
+  "reset_filters": "Réinitialiser les filtres",
+  "preference_id": "Identifiant des préférences de la carte"
 }

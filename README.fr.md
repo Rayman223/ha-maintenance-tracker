@@ -57,6 +57,8 @@ Dans **Paramètres → Appareils et services → Appliance Care**, ouvrez le men
 
 ## Affichage
 
+Regroupez les tâches par appareil, catégorie, pièce ou urgence. Les filtres restent dans ce navigateur pour chaque compte et carte. Donnez des valeurs `preference_id` différentes à deux cartes identiques. **Réinitialiser les filtres** efface aussi la recherche.
+
 | Gestionnaire | Vue compacte et badges |
 | --- | --- |
 | ![Liste et recherche](docs/images/manager.png) | ![Vue compacte claire](docs/images/compact.png) ![Vue sombre](docs/images/dark.png) ![Vue badge](docs/images/badge.png) |

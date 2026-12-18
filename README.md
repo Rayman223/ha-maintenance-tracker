@@ -150,6 +150,7 @@ device: 1f2e3d4c5b6a79889900112233445566
 
 | Option | Default | Description |
 | --- | --- | --- |
+| `preference_id` | automatic | Distinguish identical cards when remembering groups and filters locally per user. |
 | `device` | — | Appliance to show. Omit to show every tracked task. |
 | `entities` | — | Explicit list of task status sensors, instead of `device`. |
 | `title` | device name | Card heading. |

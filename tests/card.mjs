@@ -338,3 +338,29 @@ test("manager shows every active threshold and labels estimates",()=>{
   assert.match(html,/width:100%/);
   assert.equal(c.thresholds({state:"unavailable"}),"");
 });
+
+test("groups by area and isolates stored filters", () => {
+  const values = new Map();
+  context.localStorage = {getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
+  const c = new Card();
+  c._render=()=>{};
+  c.setConfig({preference_id:"a"});
+  c._hass={user:{id:"A"},entities:{},areas:{},states:{}};
+  c.loadFilters();
+  c.filters={group:"area",search:"filter"};
+  c.content([]);
+  c._hass.user.id="B";
+  c.loadFilters();
+  assert.equal(c.filters.search,undefined);
+  c._hass.user.id="A";
+  c.loadFilters();
+  assert.equal(c.filters.search,"filter");
+  c.row=()=>"test";
+  assert.match(c.grouped([{attributes:{}}]),/ungrouped/);
+  c.filters.group = "appliance";
+  c.device = t => t.id;
+  c.deviceName = () => "Washer";
+  assert.equal(c.grouped([{id:1},{id:2}]), "<h3>Washer</h3>test<h3>Washer</h3>test");
+  c.setConfig({preference_id:"b"});
+  assert.equal(c.filters.search,undefined);
+});

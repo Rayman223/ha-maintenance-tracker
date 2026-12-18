@@ -731,6 +731,7 @@ function registerCards() {
       if (config.entities && !Array.isArray(config.entities))
         throw new TypeError("entities");
       this._config = { ...defaults, ...config };
+      this.preferenceKey = null;
       this.registry = null;
       this.filters = {};
       this.panel = null;
@@ -758,6 +759,7 @@ function registerCards() {
       }
 
       this._hass = hass;
+      this.loadFilters();
       this.localize(hass);
       if (old?.entities !== hass.entities || old?.devices !== hass.devices) this.catalog = [];
       const rebuild = this.registry !== hass.entities || !this.ids;
@@ -772,6 +774,7 @@ function registerCards() {
           .map((e) => e.entity_id);
       } else if (
         old?.devices === hass.devices &&
+        (this.filters.group !== "area" || old.areas === hass.areas) &&
         old.user === hass.user &&
         this.related.length &&
         [
@@ -867,6 +870,40 @@ function registerCards() {
       return this.catalog.filter(
         (a) => !this._config.device || this._config.device === a.device,
       );
+    }
+    loadFilters() {
+      const user = this._hass.user?.id;
+      const key = user ? "appliance_care:" + JSON.stringify([
+        user, globalThis.location?.pathname, this._config.preference_id || this._config
+      ]) : null;
+      if (key === this.preferenceKey) return;
+      this.preferenceKey = key;
+      this.filters = {};
+      if (!key) return;
+      try {
+        const saved = JSON.parse(localStorage.getItem(key));
+        for (const k of ["device","category","priority","state","search","group"])
+          if (typeof saved?.[k] === "string") this.filters[k] = saved[k];
+      } catch { /* Storage is optional in private browsing. */ }
+    }
+    grouped(rows) {
+      const groups = new Map();
+      for (const t of rows) {
+        const id = this.device(t);
+        const area = this._hass.entities?.[t.entity_id]?.area_id ||
+          this._hass.devices?.[id]?.area_id;
+        const key = this.filters.group;
+        const label = key === "appliance" ? this.deviceName(id) :
+          key === "category" ? t.attributes.category :
+          key === "area" ? this._hass.areas?.[area]?.name :
+          key === "urgency" ? this.t(this.priority(t)) : "";
+        const group = key ? label || this.t("ungrouped") : "";
+        const identity = key === "appliance" ? id : key === "area" ? area : group;
+        if (!groups.has(identity)) groups.set(identity, {label: group, items: []});
+        groups.get(identity).items.push(this.row(t));
+      }
+      return [...groups.values()].map(({label, items}) =>
+        (label ? `<h3>${esc(label)}</h3>` : "") + items.join("")).join("");
     }
     selected(tasks) {
       const f = this.filters;
@@ -1009,7 +1046,9 @@ function registerCards() {
     "category",
     "category",
     tasks.map((t) => t.attributes.category),
-  )}</div>`;
+  )}
+  ${select("group", "group_by", ["appliance","category","area","urgency"], k => this.t(k))}
+  ${button("reset_filters", this.t("reset_filters"))}</div>`;
     }
     calendar(tasks) {
       const month = new Date(this.dateInput());
@@ -1114,6 +1153,7 @@ function registerCards() {
     content(tasks) {
       if (this.tab === "calendar") return this.calendar(tasks);
       if (this.tab !== "tasks" && this.admin) return this.detailsView();
+      this.saveFilters(tasks);
       const rows = this.selected(tasks);
       this.visibleCount = rows.length;
       return (
@@ -1123,14 +1163,31 @@ function registerCards() {
         `<div class="actions">${this.menu()}</div>`
       );
     }
+    saveFilters(tasks) {
+      const f = this.filters;
+      if (tasks.length && !tasks.some(isUnavailable)) {
+        if (f.device && !tasks.some(t => this.device(t) === f.device)) delete f.device;
+        if (f.category && !tasks.some(t => t.attributes.category === f.category)) delete f.category;
+      }
+      if (this.preferenceKey) {
+        try { localStorage.setItem(this.preferenceKey, JSON.stringify(f)); }
+        catch { /* The current session can still use filters. */ }
+      }
+    }
     patchList() {
       const root = this.shadowRoot;
       const list = root?.querySelector("[data-rows]");
       if (!list || this.mode !== "manager" || this.tab !== "tasks" || this.panel)
         return false;
       const tasks = this.tasks();
+      this.saveFilters(tasks);
       const rows = this.selected(tasks);
       this.visibleCount = rows.length;
+      if (this.filters.group) {
+        const html = this.grouped(rows) || `<p class="muted">${this.t("empty")}</p>`;
+        if (list.rendered !== html) list.innerHTML = list.rendered = html;
+        return true;
+      }
       const old = new Map([...list.children].map(el => [el.dataset.id, el]));
       const keep = new Set(rows.map(t => t.entity_id));
       for (const [id, el] of old) if (!keep.has(id)) el.remove();
@@ -1264,6 +1321,9 @@ function registerCards() {
             }),
           );
           return;
+        case "reset_filters":
+          this.filters = {};
+          break;
         case "priority":
           this.filters.state = "";
           this.filters.priority = this.filters.priority === id ? "" : id;
@@ -1394,6 +1454,7 @@ function registerCards() {
       this.form.hass = this._hass;
       this.form.data = { ...defaults, ...this.config };
       this.form.schema = [
+        { name: "preference_id", selector: { text: {} } },
         { name: "title", selector: { text: {} } },
         { name: "device", selector: { device: { integration: PLATFORM } } },
         {
