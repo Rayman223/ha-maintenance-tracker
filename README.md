@@ -7,6 +7,7 @@
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 [![Validate](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/validate.yml/badge.svg)](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/validate.yml)
 [![Lint & Tests](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/tests.yml/badge.svg)](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/tests.yml)
+[![Home Assistant compatibility](https://github.com/Rayman223/ha-maintenance-tracker/actions/workflows/compatibility.yml/badge.svg?branch=main)](https://github.com/Rayman223/ha-maintenance-tracker/actions/workflows/compatibility.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Track when your appliances need servicing — by **usage count**, **runtime hours**
@@ -16,7 +17,7 @@ problem.
 > Clean the washing machine drum every 30 cycles, descale it every 6 months,
 > replace the filter every 100 cycles. One appliance, three tasks, one card.
 
-> **Beta 0.1.0** · Use a fresh installation of Appliance Care for testing.
+> **Pre-release 0.2.0-beta.1** · Use a fresh installation of Appliance Care for testing.
 
 | Compact view | Dark theme |
 | --- | --- |
@@ -173,7 +174,7 @@ from 80% and critical when due. Compact and badge cards hide when empty.
 Tasks without a predictable date appear when the warning threshold is reached.
 Select a task name or tile icon for entity details. Confirm completion with the
 date, note, part and cost. Backdating changes the recorded date and uses current
-meter readings. A common cycle counter appears only for one device or an
+meter readings. An entry older than the latest recorded service only updates the journal, costs and intervention count. A common cycle counter appears only for one device or an
 explicitly configured counter.
 
 ## Backups and imports
@@ -288,6 +289,8 @@ runtime, since there is no way to know whether the appliance kept running.
 
 ## Contributing
 
+See the [Home Assistant compatibility checks](CONTRIBUTING.md#home-assistant-compatibility) for the release matrix and upgrade tests.
+
 Use Python 3.14 for the development checks, as in the GitHub Actions workflow.
 
 ```bash
@@ -317,3 +320,7 @@ python scripts/build_brand_assets.py
 [MIT](LICENSE)
 
 [HACS release checklist](docs/HACS.md) · [Implementation plan](docs/plan/appliance-care.md)
+
+## Built-in cycle counter
+
+Select **Cycle counter** and a cumulative numeric sensor. The first valid reading sets the reference. The card displays the machine total (`counter_reading`), while the integration accumulates increases in its own cycle sensor. Each task tracks its own `cycles_since_service`. Manual cycle changes are disabled. Runtime cannot be inferred. If the total decreases (`counter_reset`), counting pauses. To resynchronize, save manual mode in the options, then select the counter again. This preserves existing progress.
