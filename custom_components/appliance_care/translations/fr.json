@@ -15,7 +15,7 @@
       },
       "detection": {
         "title": "Détection automatique des cycles",
-        "description": "Un cycle est compté lorsque l'entité source reste active suffisamment longtemps, puis redevient inactive pendant tout le délai de grâce.",
+        "description": "Pour le compteur de cycles, choisissez un capteur entier cumulatif. Les autres modes détectent une activité suivie d’une pause.",
         "data": {
           "source_entity": "Entité source",
           "power_threshold": "Actif au-dessus de",
@@ -24,7 +24,7 @@
           "idle_debounce": "Délai de grâce avant fin de cycle"
         },
         "data_description": {
-          "source_entity": "L'entité qui révèle si l'appareil fonctionne.",
+          "source_entity": "Source d’activité ou total des cycles terminés.",
           "power_threshold": "L'appareil est considéré en marche tant que la source dépasse cette valeur, dans sa propre unité.",
           "active_states": "États signifiant que l'appareil fonctionne, par exemple `on`, `run` ou `washing`.",
           "min_active_duration": "Les activités plus courtes sont ignorées, pour qu'une consommation de veille ne soit jamais comptée comme un cycle.",
@@ -50,7 +50,7 @@
       },
       "detection": {
         "title": "Détection automatique des cycles",
-        "description": "Un cycle est compté lorsque l'entité source reste active suffisamment longtemps, puis redevient inactive pendant tout le délai de grâce.",
+        "description": "Pour le compteur de cycles, choisissez un capteur entier cumulatif. Les autres modes détectent une activité suivie d’une pause.",
         "data": {
           "source_entity": "Entité source",
           "power_threshold": "Actif au-dessus de",
@@ -59,7 +59,7 @@
           "idle_debounce": "Délai de grâce avant fin de cycle"
         },
         "data_description": {
-          "source_entity": "L'entité qui révèle si l'appareil fonctionne.",
+          "source_entity": "Source d’activité ou total des cycles terminés.",
           "power_threshold": "L'appareil est considéré en marche tant que la source dépasse cette valeur, dans sa propre unité.",
           "active_states": "États signifiant que l'appareil fonctionne, par exemple `on`, `run` ou `washing`.",
           "min_active_duration": "Les activités plus courtes sont ignorées, pour qu'une consommation de veille ne soit jamais comptée comme un cycle.",
@@ -133,7 +133,8 @@
       "options": {
         "none": "Manuel uniquement — j'appuie sur un bouton ou j'appelle un service",
         "threshold": "Automatique — au-dessus d'un seuil numérique (puissance, courant…)",
-        "state": "Automatique — tant que l'entité est dans un état donné"
+        "state": "Automatique — tant que l'entité est dans un état donné",
+        "counter": "Compteur de cycles (capteur cumulatif)"
       }
     }
   },
@@ -398,6 +399,9 @@
     },
     "invalid_task": {
       "message": "Vérifiez l’appareil, l’entretien et les limites."
+    },
+    "read_only_counter": {
+      "message": "Ce compteur suit le capteur de l’appareil."
     },
     "invalid_snooze": {
       "message": "Choisissez une date et une heure futures valides."

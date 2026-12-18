@@ -15,7 +15,7 @@
       },
       "detection": {
         "title": "Automatic cycle detection",
-        "description": "A cycle is counted when the source entity stays active long enough, then goes idle for the whole grace period.",
+        "description": "For a cycle counter, select a cumulative integer sensor. Other modes detect activity followed by an idle period.",
         "data": {
           "source_entity": "Source entity",
           "power_threshold": "Active above",
@@ -24,7 +24,7 @@
           "idle_debounce": "Grace period before end of cycle"
         },
         "data_description": {
-          "source_entity": "The entity that reveals whether the appliance is running.",
+          "source_entity": "Activity source or total completed cycles.",
           "power_threshold": "The appliance counts as running while the source reads above this value, in the source's own unit.",
           "active_states": "States that mean the appliance is running, for example `on`, `run` or `washing`.",
           "min_active_duration": "Shorter bursts of activity are ignored, so standby draw is never counted as a cycle.",
@@ -133,7 +133,8 @@
       "options": {
         "none": "Manual only — I press a button or call a service",
         "threshold": "Automatic — above a numeric threshold (power, current…)",
-        "state": "Automatic — while the entity is in a given state"
+        "state": "Automatic — while the entity is in a given state",
+        "counter": "Cycle counter (cumulative sensor)"
       }
     }
   },
@@ -398,6 +399,9 @@
     },
     "invalid_task": {
       "message": "Check the appliance, task and limits."
+    },
+    "read_only_counter": {
+      "message": "This counter follows the appliance sensor."
     },
     "invalid_snooze": {
       "message": "Choose a valid future reminder time."

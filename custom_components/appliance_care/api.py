@@ -66,7 +66,7 @@ APPLIANCE = vol.Schema(
     {
         vol.Required("name"): TEXT,
         vol.Optional("detection_mode", default="none"): vol.In(
-            ["none", "state", "threshold"]
+            ["none", "state", "threshold", "counter"]
         ),
         vol.Optional("source_entity"): cv.entity_id,
         vol.Optional("power_threshold"): NUMBER,
@@ -193,9 +193,13 @@ def describe(hass, entry):
         "can_link_general": can_link_general(entry),
         "counter": counter,
         "device": device.device_id if device else None,
+        "archived": entry.runtime_data.data.appliance.archived,
         "settings": entry.runtime_data.reminders,
         "tasks": [
             {
+                "key": k,
+                "archived": k in entry.runtime_data.data.tasks
+                and entry.runtime_data.data.tasks[k].archived,
                 "ref": handle(entry, t),
                 "config": dict(t.data),
                 "sensor": registry.async_get_entity_id(
@@ -214,6 +218,8 @@ def validate_appliance(config):
     if (mode != "none" and not appliance.get("source_entity")) or (
         mode == "state" and not appliance.get("active_states")
     ):
+        raise invalid()
+    if mode == "counter" and not appliance["source_entity"].startswith("sensor."):
         raise invalid()
     return appliance
 
@@ -330,6 +336,10 @@ async def query(hass, op, data):
     if not entry:
         raise invalid()
     coordinator = entry.runtime_data
+    if op == "archive":
+        return await coordinator.async_archive(
+            data.get("key"), vol.Schema(bool)(data["archived"])
+        )
     if op == "batch":
         used = refs(hass)
         tasks = [new_task(entry.title, t, used) for t in data["tasks"]]
@@ -349,6 +359,26 @@ async def query(hass, op, data):
     if op == "journal":
         return coordinator.journal(
             str(data.get("query", "")), max(0, int(data.get("offset", 0)))
+        )
+    if op == "correct_record":
+        changes = None
+        if not vol.Schema(bool)(data.get("remove", False)):
+            changes = vol.Schema(
+                {
+                    vol.Optional("date"): past_date,
+                    vol.Optional("note"): str,
+                    vol.Optional("part"): str,
+                    vol.Optional("cost"): NUMBER,
+                }
+            )(data["changes"])
+            if "date" in changes:
+                changes["date"] = dt_util.as_utc(
+                    dt_util.start_of_local_day(cv.date(changes["date"]))
+                ).isoformat()
+            if "cost" in changes:
+                changes["cost"] = round(changes["cost"], 2)
+        return await coordinator.async_correct_record(
+            data["subentry_id"], data["record_id"], changes
         )
     if op == "statistics":
         return coordinator.statistics(vol.In([7, 30, 365])(data["days"]))
@@ -377,7 +407,10 @@ async def dashboard(hass, connection, msg):
         HomeAssistantError,
         OverflowError,
     ):
-        connection.send_error(msg["id"], "invalid_data", "invalid_task")
+        code = (
+            "invalid_backup" if msg["op"] in ("preview", "restore") else "invalid_data"
+        )
+        connection.send_error(msg["id"], code, code)
         return
     connection.send_result(msg["id"], result)
 

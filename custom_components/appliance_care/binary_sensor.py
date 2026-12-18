@@ -25,7 +25,7 @@ async def async_setup_entry(
     coordinator = config_entry.runtime_data
 
     entities: list[MaintenanceEntity] = [MaintenanceRequiredBinarySensor(coordinator)]
-    if coordinator.detection_mode != DETECTION_MODE_NONE:
+    if coordinator.detection_mode not in (DETECTION_MODE_NONE, "counter"):
         entities.append(CycleRunningBinarySensor(coordinator))
     async_add_entities(entities)
 
