@@ -168,6 +168,7 @@ class TaskStatusSensor(MaintenanceTaskEntity, SensorEntity):
             "task_icon": self.coordinator.config_entry.subentries[
                 self._subentry_id
             ].data.get("icon", "mdi:wrench"),
+            "task_uid": self._subentry_id,
             "task_ref": self.coordinator.config_entry.subentries[
                 self._subentry_id
             ].unique_id

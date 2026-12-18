@@ -379,3 +379,22 @@ test("device view never fetches history for non admins",async()=>{
   assert.match(c.panel(),/running/);
   assert.doesNotMatch(c.panel(),/manual/);
 });
+
+test("batch handles failures, duplicates and offline tasks independently",async()=>{
+  const c=new Card(), calls=[];
+  const task=key=>({entity_id:key,state:"overdue",attributes:{task:key,task_ref:key}});
+  c._hass={user:{id:"a"},states:{a:task("a"),b:task("b")},callService:async (_,action,d,{entity_id})=>{
+    calls.push(entity_id);
+    if(entity_id==="a") throw Error();
+  }};
+  c._render=()=>{};
+  c.tasks = () => Object.values(c._hass.states);
+  c.selected = rows => rows;
+  c._hass.states.reused = task("reused");
+  await c.batchAction("select_tasks");
+  c._hass.states.reused.attributes.task_uid = "replacement";
+  c.batchIds=["a","a","b","gone","reused"];
+  await c.batchAction("apply_tasks","mark_serviced");
+  assert.deepEqual(calls,["a","b"]);
+  assert.match(c.panel(),/error.*saved.*unavailable.*unavailable/);
+});

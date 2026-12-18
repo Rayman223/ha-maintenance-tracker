@@ -177,5 +177,7 @@
   "reset_filters": "Clear filters",
   "preference_id": "Card preference ID",
   "appliance_view": "Appliance details",
-  "idle": "Idle"
+  "idle": "Idle",
+  "select_tasks": "Select tasks",
+  "batch_denied": "Permission denied"
 }

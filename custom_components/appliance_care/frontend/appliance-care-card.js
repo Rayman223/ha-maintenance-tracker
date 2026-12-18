@@ -312,6 +312,58 @@ function registerCards() {
    ${!badge && c.show_notes ? `<small>${esc(a.instructions)}</small>` : ""}
    ${!badge && c.show_urgency ? `<span class="pill">${this.t(this.priority(t))}</span>` : ""}${controls}</div>`;
     }
+    async batchAction(action, id) {
+      if (action === "select_tasks") {
+        const rows = this.selected(this.tasks()).filter(t => !isUnavailable(t));
+        this.batchSelection = new Map(rows.map(t => [t.entity_id, {
+          uid: t.attributes.task_uid, ref: t.attributes.task_ref, device: this.device(t), label: this.batchLabel(t.entity_id),
+        }]));
+        this.panel = () => `<h3>${this.t("select_tasks")}</h3>` + rows.map(t =>
+          `<label><input type="checkbox" name="batch" value="${esc(t.entity_id)}">
+          ${esc(this.deviceName(this.device(t)))} · ${esc(t.attributes.task)}</label>`).join("") +
+          `<output data-count>0 / ${rows.length}</output>` +
+          button("review_tasks",this.t("done"),"mark_serviced") +
+          button("review_tasks",this.t("later"),"snooze") + button("cancel",this.t("cancel"));
+      } else if (action === "review_tasks") {
+        const ids = [...this.shadowRoot.querySelectorAll("[name=batch]:checked")].map(e=>e.value);
+        if (!ids.length) throw Error();
+        this.batchIds = ids;
+        this.panel = () => `<h3>${this.t(id === "snooze" ? "later" : "done")} · ${ids.length}</h3>` +
+          ids.map(key => `<p>${esc(this.batchSelection.get(key)?.label || key)}</p>`).join("") +
+          button("apply_tasks",this.t("confirm"),id) + button("cancel",this.t("cancel"));
+      } else {
+        const results = [];
+        const user = this._hass.user;
+        for (const key of new Set(this.batchIds)) {
+          if (user?.id !== this._hass.user?.id) return;
+          const state = this._hass.states[key];
+          const selected = this.batchSelection.get(key);
+          let outcome = "unavailable";
+          if (selected && !isUnavailable(state) && this.isTask(state) &&
+              selected.uid === state.attributes.task_uid &&
+              selected.ref === state.attributes.task_ref && selected.device === this.device(state) &&
+              (id !== "snooze" || ["due_soon","overdue"].includes(state.state))) {
+            try {
+              await this._hass.callService(PLATFORM, id, {}, {entity_id:key});
+              outcome = "saved";
+            } catch (error) {
+              outcome = error?.code === "unauthorized" ? "batch_denied" : "error";
+            }
+          }
+          results.push([key, outcome]);
+        }
+        if (user?.id !== this._hass.user?.id) return;
+        this.batchIds = [];
+        this.panel = () => results.map(([key,result]) =>
+          `<p>${esc(this.batchSelection.get(key)?.label || key)} · ${this.t(result)}</p>`).join("") +
+          button("cancel",this.t("back"));
+      }
+      this._render();
+    }
+    batchLabel(key) {
+      const t = this._hass.states[key];
+      return t ? [this.deviceName(this.device(t)),t.attributes.task || key].filter(Boolean).join(" · ") : key;
+    }
     serviceDialog(id) {
       const task = this._hass.states[id];
       this.panel =
@@ -1194,6 +1246,7 @@ function registerCards() {
       this.visibleCount = rows.length;
       return (
         this.controls(tasks) +
+        `<div data-selection ${rows.length ? "" : "hidden"}>${button("select_tasks",this.t("select_tasks"))}</div>` +
         '<div data-rows>' + (rows.length ? '' : this.t('empty')) + '</div>' +
         this.footer(tasks) +
         `<div class="actions">${this.menu()}</div>`
@@ -1219,6 +1272,8 @@ function registerCards() {
       this.saveFilters(tasks);
       const rows = this.selected(tasks);
       this.visibleCount = rows.length;
+      const selection = root.querySelector("[data-selection]");
+      if (selection) selection.hidden = !rows.length;
       if (this.filters.group) {
         const html = this.grouped(rows) || `<p class="muted">${this.t("empty")}</p>`;
         if (list.rendered !== html) list.innerHTML = list.rendered = html;
@@ -1293,6 +1348,12 @@ function registerCards() {
       this.taskPreview(el);
     }
     onChange(el) {
+      if (el.name === "batch") {
+        const root = this.shadowRoot;
+        root.querySelector("[data-count]").textContent =
+          root.querySelectorAll("[name=batch]:checked").length + " / " + root.querySelectorAll("[name=batch]").length;
+        return;
+      }
       if (el.name === "settingsDevice")
         return this.run(() => this.taskAction("settings", el.value));
       if (el.dataset.filter && el.dataset.filter !== "search") {
@@ -1390,6 +1451,10 @@ function registerCards() {
           break;
         case "cancel":
           return this.close();
+        case "select_tasks":
+        case "review_tasks":
+        case "apply_tasks":
+          return this.batchAction(action,id);
         case "cycle":
           await this._hass.callService(
             PLATFORM,
