@@ -490,9 +490,9 @@ async def test_rates_shared(manual_entry, setup_integration, freezer):
             c.usage_rates()
         assert rates.call_count == 1
         await c.async_add_cycles(11)
-        assert c.usage_rates() == (1, 0)
+        assert c.usage_rates() == (22 / 18, 0)
         freezer.tick(timedelta(days=1))
-        assert c.usage_rates() == (11 / 12, 0)
+        assert c.usage_rates() == (22 / 19, 0)
         assert rates.call_count == 3
 
 
