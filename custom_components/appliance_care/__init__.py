@@ -70,7 +70,10 @@ async def async_remove_entry(
     """
     for key in entry.subentries:
         persistent_notification.async_dismiss(hass, f"{DOMAIN}_{key}")
-    await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}").async_remove()
+    key = f"{DOMAIN}.{entry.entry_id}"
+    await Store(hass, STORAGE_VERSION, key).async_remove()
+    for slot in (0, 1):
+        await Store(hass, 1, f"{key}.journal_{slot}").async_remove()
 
 
 async def _async_reload_entry(
