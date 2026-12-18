@@ -1,5 +1,7 @@
 """Interpret source readings and advance active intervals."""
 
+from math import isfinite
+
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 
 from .const import (
@@ -11,12 +13,12 @@ from .const import (
     DETECTION_MODE_THRESHOLD,
 )
 
-_IGNORED_STATES = {STATE_UNAVAILABLE, STATE_UNKNOWN, None}
+IGNORED_STATES = {STATE_UNAVAILABLE, STATE_UNKNOWN, None}
 
 
 def is_active(state, options):
     """Return activity or None for an unusable sample."""
-    if state is None or state.state in _IGNORED_STATES:
+    if state is None or state.state in IGNORED_STATES:
         return None
 
     if options.get(CONF_DETECTION_MODE) == DETECTION_MODE_STATE:
@@ -27,6 +29,8 @@ def is_active(state, options):
         try:
             value = float(state.state)
         except (TypeError, ValueError):
+            return None
+        if not isfinite(value):
             return None
         threshold = float(options.get(CONF_POWER_THRESHOLD, DEFAULT_POWER_THRESHOLD))
         return value > threshold
