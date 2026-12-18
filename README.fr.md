@@ -4,13 +4,15 @@
 
 [English](README.md) · [Sauvegardes et imports](#sauvegardes-et-imports) · [Traductions](CONTRIBUTING.md)
 
+[![Compatibilité Home Assistant](https://github.com/Rayman223/ha-maintenance-tracker/actions/workflows/compatibility.yml/badge.svg?branch=main)](https://github.com/Rayman223/ha-maintenance-tracker/actions/workflows/compatibility.yml)
+
 Suivez les entretiens de la maison selon le nombre de cycles, le temps de fonctionnement ou une date. Vous pouvez combiner ces trois critères. Le premier seuil atteint déclenche l’entretien.
 
-> **Bêta 0.1.0** · Utilisez une installation neuve d’Appliance Care pour vos essais.
+> **Préversion 0.2.0-beta.1** · Utilisez une installation neuve d’Appliance Care pour vos essais.
 
 ## Installation
 
-Home Assistant **2025.12.0** ou supérieur est requis. La carte est incluse.
+Home Assistant **2025.12.0** ou supérieur est requis. La carte est incluse. Le [contrôle de compatibilité](CONTRIBUTING.md#home-assistant-compatibility) vérifie la migration depuis la version mensuelle précédente et le fonctionnement de la carte dans Chromium.
 
 1. Dans HACS, ouvrez le menu puis **Dépôts personnalisés**. Ajoutez `https://github.com/Rayman223/ha-maintenance-tracker` dans la catégorie **Intégration**.
 2. Téléchargez **Appliance Care** et redémarrez Home Assistant. Pour tester une branche avant sa publication, copiez le dossier `custom_components/appliance_care` de la branche dans `config/custom_components/` puis redémarrez.
@@ -30,7 +32,7 @@ Choisissez plusieurs **Entretiens suggérés** ou saisissez un nom. Pour nettoye
 ## Suivi au quotidien
 
 - Cliquez sur un état ou une priorité pour filtrer la liste. Cliquez à nouveau pour retirer le filtre. Vous pouvez aussi rechercher un nom, une instruction ou une catégorie.
-- **Effectué** permet de confirmer la date, de saisir une note, une pièce et un coût. Les compteurs de l’appareil restent inchangés. Pour une intervention antidatée, les relevés utilisés sont ceux du jour de saisie.
+- **Effectué** permet de confirmer la date, de saisir une note, une pièce et un coût. Les compteurs de l’appareil restent inchangés. Pour une intervention antidatée, les relevés utilisés sont ceux du jour de saisie. Une intervention antérieure au dernier entretien enregistré complète uniquement le journal, les coûts et le nombre d’interventions.
 - **Autres actions** permet de modifier, dupliquer ou supprimer une tâche. La suppression efface également son historique. Exportez d’abord une sauvegarde si vous souhaitez le conserver.
 - **Notifications** permet de choisir les préalertes, l’heure locale, les notifications persistantes et les téléphones. Le report décale le rappel au lendemain à 9 h.
 - **Calendrier** distingue les dates prévues des estimations. Les prévisions d’usage nécessitent au moins sept jours de suivi. Une entité calendrier est également disponible par appareil.
@@ -59,3 +61,7 @@ Les modes **Compact** et **Badge** affichent jusqu’à huit tâches. Le délai 
 Pour une automatisation ou un tag NFC, utilisez l’identifiant affiché dans **Autres actions** avec `appliance_care.mark_serviced`. Les [exemples et la liste des actions](README.md#services) détaillent le ciblage et les permissions.
 
 Les traductions française et anglaise sont fournies. Le [guide de contribution](CONTRIBUTING.md) explique comment ajouter une langue sans modifier le code.
+
+## Compteur intégré
+
+Choisissez **Compteur de cycles** et le capteur du total des cycles. Le premier relevé valide sert de référence. La carte affiche le total machine (`counter_reading`). Le capteur de l’intégration cumule les hausses et chaque tâche suit ses propres cycles depuis l’entretien (`cycles_since_service`). Les corrections manuelles sont désactivées. La durée ne peut pas être déduite. Si le total baisse (`counter_reset`), le suivi se suspend. Pour resynchroniser, enregistrez le mode manuel dans les options puis sélectionnez à nouveau le compteur. La progression est conservée.
