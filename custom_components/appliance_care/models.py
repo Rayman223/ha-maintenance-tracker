@@ -51,6 +51,9 @@ class ApplianceState:
     """Persisted lifetime counters and in-flight cycle bookkeeping."""
 
     archived: bool = False
+    counter_source: str | None = None
+    counter_reading: int | None = None
+    counter_reset: bool = False
     cycles: int = 0
     runtime: float = 0.0
     """Cumulated runtime, in seconds."""
@@ -73,6 +76,9 @@ class ApplianceState:
         """Restore from storage."""
         return cls(
             archived=bool(data.get("archived", False)),
+            counter_source=data.get("counter_source"),
+            counter_reading=data.get("counter_reading"),
+            counter_reset=data.get("counter_reset", False),
             daily=dict(data.get("daily", {})),
             tracking_since=data.get("tracking_since")
             or dt_util.now().date().isoformat(),
@@ -87,6 +93,9 @@ class ApplianceState:
         """Serialise for storage."""
         return {
             "archived": self.archived,
+            "counter_source": self.counter_source,
+            "counter_reading": self.counter_reading,
+            "counter_reset": self.counter_reset,
             "daily": self.daily,
             "tracking_since": self.tracking_since,
             "cycles": self.cycles,
@@ -107,6 +116,7 @@ class TaskState:
     last_service: datetime | None = None
     service_count: int = 0
     last_note: str | None = None
+    original: dict[str, Any] | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
     usage_due: datetime | None = None
     sent_targets: set[str] = field(default_factory=set)
@@ -126,7 +136,11 @@ class TaskState:
             last_service=_parse_dt(data.get("last_service")),
             service_count=int(data.get("service_count", 0)),
             last_note=data.get("last_note"),
-            history=list(data.get("history", [])),
+            original=data.get("original"),
+            history=[
+                {"record_id": f"legacy_{i}", **row}
+                for i, row in enumerate(data.get("history", []))
+            ],
             usage_due=_parse_dt(data.get("usage_due")),
             sent_targets=set(data.get("sent_targets", [])),
             alert=data.get("alert", "overdue" if data.get("notified") else ""),
@@ -135,8 +149,8 @@ class TaskState:
             notified=bool(data.get("notified", False)),
         )
 
-    def as_dict(self) -> dict[str, Any]:
-        """Serialise for storage."""
+    def as_dict(self, *, include_history: bool = True) -> dict[str, Any]:
+        """Serialise for storage or portable backups."""
         return {
             "archived": self.archived,
             "baseline_cycles": self.baseline_cycles,
@@ -144,7 +158,8 @@ class TaskState:
             "last_service": _dump_dt(self.last_service),
             "service_count": self.service_count,
             "last_note": self.last_note,
-            "history": list(self.history),
+            "original": self.original,
+            **({"history": list(self.history)} if include_history else {}),
             "usage_due": _dump_dt(self.usage_due),
             "sent_targets": sorted(self.sent_targets),
             "alert": self.alert,
