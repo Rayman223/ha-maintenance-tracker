@@ -50,9 +50,19 @@ export function localization(VERSION) {
         Object.hasOwn(this._strings, key) ? this._strings[key] : key
       ).replace(/{(\w+)}/g, (_, k) => vars[k] ?? "");
     }
-    unit(value, kind) {
-      const n = Math.round(Math.abs(value) * 10) / 10;
-      const suffix = new Intl.PluralRules(this.locale).select(n);
+    formats = new Map();
+    formatter(kind, locale, options) {
+      const key = JSON.stringify([kind, locale, options]);
+      if (!this.formats.has(key)) {
+        if (this.formats.size >= 32) this.formats.clear();
+        this.formats.set(key, new Intl[kind](locale, options));
+      }
+      return this.formats.get(key);
+    }
+    unit(value, kind, precision = 1) {
+      const scale = 10 ** precision;
+      const n = Math.round(Math.abs(value) * scale) / scale;
+      const suffix = this.formatter("PluralRules", this.locale).select(n);
       const key = kind + "_" + suffix;
       return this.t(this._strings[key] ? key : kind + "_other", {
         n: n.toLocaleString(this.locale),
@@ -60,14 +70,14 @@ export function localization(VERSION) {
     }
     date(value) {
       if (!value) return this.t("never");
-      return new Intl.DateTimeFormat(this.locale, {
+      return this.formatter("DateTimeFormat", this.locale, {
         dateStyle: "medium",
         timeZone: this._hass.config.time_zone,
       }).format(new Date(value));
     }
     money(value, currency = this._hass.config.currency) {
       return /^[a-z]{3}$/i.test(currency || "")
-        ? new Intl.NumberFormat(this.locale, {
+        ? this.formatter("NumberFormat", this.locale, {
             style: "currency",
             currency,
           }).format(value)

@@ -19,7 +19,8 @@ async def async_setup_entry(
     """Set up the appliance and task buttons."""
     coordinator = config_entry.runtime_data
 
-    async_add_entities([RegisterCycleButton(coordinator)])
+    if coordinator.detection_mode != "counter":
+        async_add_entities([RegisterCycleButton(coordinator)])
 
     for subentry_id, subentry in config_entry.subentries.items():
         if subentry.subentry_type != SUBENTRY_TYPE_TASK:

@@ -9,7 +9,7 @@
 
 const CARD_TAG = "appliance-care-card";
 const EDITOR_TAG = "appliance-care-card-editor";
-const VERSION = "0.1.0";
+const VERSION = "0.2.0-beta.1";
 
 const PLATFORM = "appliance_care";
 const TASK_KEY = "task_status";
@@ -186,6 +186,7 @@ function registerCards() {
       if (config.entities && !Array.isArray(config.entities))
         throw new TypeError("entities");
       this._config = { ...defaults, ...config };
+      this.preferenceKey = null;
       this.registry = null;
       this.filters = {};
       this.panel = null;
@@ -202,6 +203,8 @@ function registerCards() {
           (old.user?.is_admin && !hass.user?.is_admin))
       ) {
         this.panel = null;
+        this.library = this.presets = [];
+        this.pendingRecord = null;
         this.catalog = [];
         this.result =
           this.documentData =
@@ -213,8 +216,11 @@ function registerCards() {
       }
 
       this._hass = hass;
+      this.loadFilters();
       this.localize(hass);
-      if (this.registry !== hass.entities || !this.ids) {
+      if (old?.entities !== hass.entities || old?.devices !== hass.devices) this.catalog = [];
+      const rebuild = this.registry !== hass.entities || !this.ids;
+      if (rebuild) {
         this.registry = hass.entities;
         this.ids = registryIds(hass, TASK_KEY);
         this.counters = registryIds(hass, COUNTER_KEY);
@@ -225,6 +231,7 @@ function registerCards() {
           .map((e) => e.entity_id);
       } else if (
         old?.devices === hass.devices &&
+        (this.filters.group !== "area" || old.areas === hass.areas) &&
         old.user === hass.user &&
         this.related.length &&
         [
@@ -234,6 +241,24 @@ function registerCards() {
         ].every((id) => old.states[id] === hass.states[id])
       )
         return;
+      if (!rebuild && old && old.entities === hass.entities && old.devices === hass.devices &&
+          old.user === hass.user && old.config === hass.config &&
+          this.shadowRoot?.querySelector("[data-rows]") && this.patchList()) {
+        const tasks = this.tasks();
+        const heading = this.shadowRoot.querySelector("header h2");
+        heading.textContent = this._config.title ?? (this.deviceName(this._deviceId(tasks)) || this.t("tasks"));
+        const template = document.createElement("template");
+        template.innerHTML = this.controls(tasks);
+        for (const selector of [".summary", ".priorities", "[data-filter=device]", "[data-filter=category]"]) {
+          const next = template.content.querySelector(selector);
+          const prior = this.shadowRoot.querySelector(selector);
+          if (prior && next && prior.outerHTML !== next.outerHTML) prior.replaceWith(next);
+        }
+        const footer = this.shadowRoot.querySelector("footer");
+        if (footer) footer.outerHTML = this.footer(tasks);
+        else this.shadowRoot.querySelector(".stack > .actions:last-child")?.insertAdjacentHTML("beforebegin", this.footer(tasks));
+        return;
+      }
       if (!this.panel) this._render();
     }
     _deviceId(tasks) {
@@ -263,7 +288,7 @@ function registerCards() {
     tasks() {
       const h = this._hass;
       const ids = this._config.entities?.length
-        ? this._config.entities
+        ? unique(this._config.entities)
         : this.ids.length
           ? this.ids
           : this.related.length
@@ -274,7 +299,7 @@ function registerCards() {
         .filter(
           (t) =>
             t &&
-            this.isTask(t) &&
+            this.isTask(t) && !t.attributes.archived &&
             (!this._config.device || this.device(t) === this._config.device),
         )
         .sort(
@@ -282,6 +307,40 @@ function registerCards() {
             (STATUS_ORDER[a.state] ?? 9) - (STATUS_ORDER[b.state] ?? 9) ||
             (b.attributes.progress || 0) - (a.attributes.progress || 0),
         );
+    }
+    loadFilters() {
+      const user = this._hass.user?.id;
+      const key = user ? "appliance_care:" + JSON.stringify([
+        user, globalThis.location?.pathname, this._config.preference_id || this._config
+      ]) : null;
+      if (key === this.preferenceKey) return;
+      this.preferenceKey = key;
+      this.filters = {};
+      if (!key) return;
+      try {
+        const saved = JSON.parse(localStorage.getItem(key));
+        for (const k of ["device","category","priority","state","search","group"])
+          if (typeof saved?.[k] === "string") this.filters[k] = saved[k];
+      } catch { /* Storage is optional in private browsing. */ }
+    }
+    grouped(rows) {
+      const groups = new Map();
+      for (const t of rows) {
+        const id = this.device(t);
+        const area = this._hass.entities?.[t.entity_id]?.area_id ||
+          this._hass.devices?.[id]?.area_id;
+        const key = this.filters.group;
+        const label = key === "appliance" ? this.deviceName(id) :
+          key === "category" ? t.attributes.category :
+          key === "area" ? this._hass.areas?.[area]?.name :
+          key === "urgency" ? this.t(this.priority(t)) : "";
+        const group = key ? label || this.t("ungrouped") : "";
+        const identity = key === "appliance" ? id : key === "area" ? area : group;
+        if (!groups.has(identity)) groups.set(identity, {label: group, items: []});
+        groups.get(identity).items.push(this.row(t));
+      }
+      return [...groups.values()].map(({label, items}) =>
+        (label ? `<h3>${esc(label)}</h3>` : "") + items.join("")).join("");
     }
     selected(tasks) {
       const f = this.filters;
@@ -301,6 +360,53 @@ function registerCards() {
             .toLowerCase()
             .includes((f.search || "").toLowerCase()),
       );
+    }
+    saveFilters(tasks) {
+      const f = this.filters;
+      if (tasks.length && !tasks.some(isUnavailable)) {
+        if (f.device && !tasks.some(t => this.device(t) === f.device)) delete f.device;
+        if (f.category && !tasks.some(t => t.attributes.category === f.category)) delete f.category;
+      }
+      if (this.preferenceKey) {
+        try { localStorage.setItem(this.preferenceKey, JSON.stringify(f)); }
+        catch { /* The current session can still use filters. */ }
+      }
+    }
+    patchList() {
+      const root = this.shadowRoot;
+      const list = root?.querySelector("[data-rows]");
+      if (!list || this.mode !== "manager" || this.tab !== "tasks" || this.panel)
+        return false;
+      const tasks = this.tasks();
+      this.saveFilters(tasks);
+      const rows = this.selected(tasks);
+      this.visibleCount = rows.length;
+      const selection = root.querySelector("[data-selection]");
+      if (selection) selection.hidden = !rows.length;
+      if (this.filters.group) {
+        const html = this.grouped(rows) || `<p class="muted">${this.t("empty")}</p>`;
+        if (list.rendered !== html) list.innerHTML = list.rendered = html;
+        return true;
+      }
+      const old = new Map([...list.children].map(el => [el.dataset.id, el]));
+      const keep = new Set(rows.map(t => t.entity_id));
+      for (const [id, el] of old) if (!keep.has(id)) el.remove();
+      for (const [i,t] of rows.entries()) {
+        const html = this.row(t);
+        let el = old.get(t.entity_id);
+        if (!el || el.rendered !== html) {
+          const template = document.createElement("template");
+          template.innerHTML = html;
+          el?.remove();
+          el = template.content.firstElementChild;
+          el.dataset.id = t.entity_id;
+          el.rendered = html;
+        }
+        if (list.children[i] !== el)
+          list.insertBefore(el, list.children[i] || null);
+      }
+      if (!rows.length) list.innerHTML = `<p class="muted">${this.t("empty")}</p>`;
+      return true;
     }
     _render() {
       if (!this._hass || !this._strings.tasks) return;
@@ -334,6 +440,7 @@ function registerCards() {
         this.hidden = !visible.length && !this.preview;
         root.innerHTML = `<style>${css}</style><ha-card><div role="status" class="message">${esc(this.message)}</div><div class="${this.mode === "badge" ? "line" : "tiles"}">${visible.map((t) => this.mini(t)).join("") || this.t("empty")}</div></ha-card>`;
       }
+      this.patchList();
       this.bindFields();
     }
     onInput(el) {
@@ -341,11 +448,7 @@ function registerCards() {
       if (draft) draft.dataset.modified = "1";
       if (el.dataset.filter === "search") {
         this.filters.search = el.value;
-        const pos = el.selectionStart;
-        this._render();
-        const input = this.shadowRoot.querySelector("[data-filter=search]");
-        input.focus();
-        input.setSelectionRange(pos, pos);
+        this.patchList();
       }
       if (el.dataset.view === "query") {
         this.query = el.value;
@@ -354,6 +457,12 @@ function registerCards() {
       this.taskPreview(el);
     }
     onChange(el) {
+      if (el.name === "batch") {
+        const root = this.shadowRoot;
+        root.querySelector("[data-count]").textContent =
+          root.querySelectorAll("[name=batch]:checked").length + " / " + root.querySelectorAll("[name=batch]").length;
+        return;
+      }
       if (el.name === "settingsDevice")
         return this.run(() => this.taskAction("settings", el.value));
       if (el.dataset.filter && el.dataset.filter !== "search") {
@@ -365,6 +474,14 @@ function registerCards() {
         this.offset = 0;
         this.run(() => this.details());
       }
+      if (el.name === "templates_file" && el.files[0])
+        return this.run(async () => {
+          const doc = JSON.parse(await el.files[0].text());
+          if (doc.format !== "appliance_care_templates" || doc.version !== 1 ||
+              !Array.isArray(doc.templates)) throw Error();
+          await this.rpc("templates",{templates:doc.templates});
+          return this.act("library");
+        });
       if (el.type === "file" && el.files[0])
         return this.run(() => this.previewImport(el.files[0]));
       this.changedField(el);
@@ -373,7 +490,12 @@ function registerCards() {
       this.documentData = null;
       this.previewRows = null;
       this._render();
-      const document = JSON.parse(await file.text());
+      let document;
+      try {
+        document = JSON.parse(await file.text());
+      } catch {
+        throw Object.assign(Error(), {code:"invalid_backup"});
+      }
       const rows = await this.rpc("preview", {
         document,
         group: this.t("general"),
@@ -382,22 +504,30 @@ function registerCards() {
       this.previewRows = rows;
       this._render();
     }
+    errorLabel(error) {
+      if (this._hass?.connected === false) return "offline";
+      const code = error?.code;
+      if (["missing_name","missing_limit","invalid_backup","future_date"].includes(code))
+        return code;
+      if (["unauthorized","forbidden","unauthorized_user"].includes(code)) return "denied";
+      if (["connection_lost","disconnected","timeout"].includes(code)) return "offline";
+      return code === "invalid_data" ? "invalid" : "error";
+    }
     async run(fn) {
       if (this.busy) return;
       this.busy = true;
       this.message = "";
       const status = this.shadowRoot.querySelector("[role=status]");
+      status.classList.remove("error");
       status.textContent = this.t("loading");
       try {
         await fn();
         if (status.isConnected) status.textContent = this.message || "";
       } catch (error) {
-        console.debug("Appliance Care", error?.message || error?.code);
         const target = this.shadowRoot.querySelector("[role=status]");
         target.classList.add("error");
-        target.textContent = this.t(
-          error.code === "invalid_data" ? "invalid" : "error",
-        );
+        target.textContent = this.t(this.errorLabel(error));
+        error?.field?.focus?.();
       } finally {
         this.busy = false;
       }
@@ -409,6 +539,34 @@ function registerCards() {
     }
     async act(action, id) {
       switch (action) {
+        case "library": {
+          const items = this.library = await this.rpc("templates");
+          this.panel = () => `<h3>${this.t("library")}</h3>
+            ${button("new_template",this.t("save_template"))}
+            ${items.map((t,i)=>`<header>${esc(t.name)} ${button("edit_template",this.t("edit"),i)} ${button("remove_template",this.t("delete"),i)}</header>`).join("")}
+            ${button("download_templates",this.t("download"))}
+            <label>${this.t("import")}<input type="file" name="templates_file" accept=".json"></label>
+            ${button("cancel",this.t("back"))}`;
+          return this._render();
+        }
+        case "download_templates":
+          return download("templates.json",JSON.stringify({format:"appliance_care_templates",version:1,templates:this.library}),"application/json");
+        case "remove_template":
+        case "new_template":
+        case "save_template":
+        case "edit_template": {
+          const t = action === "save_template" ?
+            this.catalog.flatMap(e=>e.tasks).find(t=>t.sensor===id).config :
+            action === "new_template" ? {} : this.library[+id];
+          const prior = action === "edit_template" ? t.name : "";
+          this.panel = () => `<form data-kind="template" data-id="${esc(prior)}">
+            ${action === "remove_template" ? this.t("delete")+" · "+esc(t.name)+
+            `<input type="hidden" name="remove" value="${esc(t.name)}">` : this.taskFields(t,true)}
+            ${this.submitButtons()}</form>`;
+          return this._render();
+        }
+        case "appliance_view":
+          return this.applianceView(id);
         case "info":
           this.dispatchEvent(
             new CustomEvent("hass-more-info", {
@@ -418,6 +576,9 @@ function registerCards() {
             }),
           );
           return;
+        case "reset_filters":
+          this.filters = {};
+          break;
         case "priority":
           this.filters.state = "";
           this.filters.priority = this.filters.priority === id ? "" : id;
@@ -430,22 +591,39 @@ function registerCards() {
           this.tab = id;
           this.offset = 0;
           this.result = null;
-          if (["statistics", "journal"].includes(id)) return this.details();
+          if (["statistics", "journal"].includes(id)) return this.details(true);
+          break;
+        case "compare":
+          this.result = await this.rpc("comparisons",{period:id});
+          this.tab="comparisons";
           break;
         case "period":
           this.period = +id;
           return this.details();
+        case "undo_record":
+        case "edit_record":
+          return this.editRecord(+id,action === "undo_record");
         case "refresh":
           this.offset = 0;
           return this.details();
         case "page":
           this.offset += Number(id);
           return this.details();
+        case "vacation_all": {
+          const until = this.shadowRoot.querySelector("[name=vacation_until]").value;
+          await this.rpc("settings",{entry_id:this.settingsEntry.id,all:true,
+            settings:{vacation_until:until || null}});
+          return this.close(true);
+        }
         case "month":
           this.month += Number(id);
           break;
         case "cancel":
           return this.close();
+        case "select_tasks":
+        case "review_tasks":
+        case "apply_tasks":
+          return this.batchAction(action,id);
         case "cycle":
           await this._hass.callService(
             PLATFORM,
@@ -456,6 +634,23 @@ function registerCards() {
           return this.close(true);
         case "done":
           return this.serviceDialog(id);
+        case "archives": {
+          if (id) {
+            const [entry_id,key,archived] = JSON.parse(id);
+            await this.rpc("archive",{entry_id,key,archived});
+          }
+          const entries = await this.refreshCatalog();
+          const toggle = (a, t) => {
+            const archived = t ? t.archived : a.archived;
+            return button("archives",this.t(archived ? "reactivate" : "archive"),
+              JSON.stringify([a.id,t?.key ?? null,!archived]));
+          };
+          this.panel = () => `<h3>${this.t("archives")}</h3>` + entries.map(a =>
+            `<header><b>${esc(a.name)}</b>${toggle(a)}</header>` +
+            a.tasks.map(t => `<div class="line">${esc(t.config.name)} ${toggle(a,t)}</div>`).join("")
+          ).join("") + button("cancel",this.t("back"));
+          return this._render();
+        }
         case "download":
         case "csv": {
           const data = await this.rpc("export");
@@ -493,6 +688,22 @@ function registerCards() {
             );
           }
           return;
+        }
+        case "backups": {
+          if (id) {
+            const data = await this.rpc("backups",{id});
+            return download("appliance-care-"+id+".json",JSON.stringify(data),"application/json");
+          }
+          const s = await this.rpc("backups");
+          this.panel = () => `<form data-kind="backups"><h3>${this.t("backups")}</h3>
+            ${s.failed ? this.t("backup_failed") : ""}
+            <select name="days" aria-label="${this.t("backups")}">
+              ${[0,1,7,30].map(n=>option(n,n?this.unit(n,"day"):this.t("off"),s.days)).join("")}
+            </select>
+            ${this.field("keep",s.keep,"number","min=1 max=30 required")}
+            ${s.files.map(v=>button("backups",this.t("download")+" · "+this.date(v.date),v.id)).join("")}
+            ${this.submitButtons()}</form>`;
+          return this._render();
         }
         case "import":
           this.previewRows = null;

@@ -1,5 +1,57 @@
-export function forms(Base, { esc, icon, button, option, unique, PLATFORM }) {
+export function forms(Base, { esc, icon, button, option, unique, isUnavailable, PLATFORM }) {
   return class extends Base {
+    async batchAction(action, id) {
+      if (action === "select_tasks") {
+        const rows = this.selected(this.tasks()).filter(t => !isUnavailable(t));
+        this.batchSelection = new Map(rows.map(t => [t.entity_id, {
+          uid: t.attributes.task_uid, ref: t.attributes.task_ref, device: this.device(t), label: this.batchLabel(t.entity_id),
+        }]));
+        this.panel = () => `<h3>${this.t("select_tasks")}</h3>` + rows.map(t =>
+          `<label><input type="checkbox" name="batch" value="${esc(t.entity_id)}">
+          ${esc(this.deviceName(this.device(t)))} · ${esc(t.attributes.task)}</label>`).join("") +
+          `<output data-count>0 / ${rows.length}</output>` +
+          button("review_tasks",this.t("done"),"mark_serviced") +
+          button("review_tasks",this.t("later"),"snooze") + button("cancel",this.t("cancel"));
+      } else if (action === "review_tasks") {
+        const ids = [...this.shadowRoot.querySelectorAll("[name=batch]:checked")].map(e=>e.value);
+        if (!ids.length) throw Error();
+        this.batchIds = ids;
+        this.panel = () => `<h3>${this.t(id === "snooze" ? "later" : "done")} · ${ids.length}</h3>` +
+          ids.map(key => `<p>${esc(this.batchSelection.get(key)?.label || key)}</p>`).join("") +
+          button("apply_tasks",this.t("confirm"),id) + button("cancel",this.t("cancel"));
+      } else {
+        const results = [];
+        const user = this._hass.user;
+        for (const key of new Set(this.batchIds)) {
+          if (user?.id !== this._hass.user?.id) return;
+          const state = this._hass.states[key];
+          const selected = this.batchSelection.get(key);
+          let outcome = "unavailable";
+          if (selected && !isUnavailable(state) && this.isTask(state) && !state.attributes.archived &&
+              selected.uid === state.attributes.task_uid &&
+              selected.ref === state.attributes.task_ref && selected.device === this.device(state) &&
+              (id !== "snooze" || ["due_soon","overdue"].includes(state.state))) {
+            try {
+              await this._hass.callService(PLATFORM, id, {}, {entity_id:key});
+              outcome = "saved";
+            } catch (error) {
+              outcome = error?.code === "unauthorized" ? "batch_denied" : "error";
+            }
+          }
+          results.push([key, outcome]);
+        }
+        if (user?.id !== this._hass.user?.id) return;
+        this.batchIds = [];
+        this.panel = () => results.map(([key,result]) =>
+          `<p>${esc(this.batchSelection.get(key)?.label || key)} · ${this.t(result)}</p>`).join("") +
+          button("cancel",this.t("back"));
+      }
+      this._render();
+    }
+    batchLabel(key) {
+      const t = this._hass.states[key];
+      return t ? [this.deviceName(this.device(t)),t.attributes.task || key].filter(Boolean).join(" · ") : key;
+    }
     serviceDialog(id) {
       const task = this._hass.states[id];
       this.panel =
@@ -12,8 +64,19 @@ export function forms(Base, { esc, icon, button, option, unique, PLATFORM }) {
     }
     async taskAction(action, id) {
       if (action === "later") {
-        await this._hass.callService(PLATFORM, "snooze", {}, { entity_id: id });
-        return this.close(true);
+        const hours = Array.isArray(this._config.snooze_hours)
+          ? this._config.snooze_hours
+          : [1, 24, 72, 168];
+        this.panel = () => `<form data-kind="postpone" data-id="${esc(id)}">
+          <h3>${this.t("postpone")}</h3>
+          <select name="duration" aria-label="${this.t("postpone")}">
+            ${option("",this.t("later"))}
+            ${hours.filter(n => Number.isInteger(n) && n > 0 && n <= 8760).map(n =>
+              option(n,this.unit(n,"hour"))).join("")}
+          </select>
+          ${this.field("until","","datetime-local")}
+          ${this.submitButtons()}</form>`;
+        return this._render();
       }
       const list = await this.refreshCatalog();
       if (action === "settings") {
@@ -27,7 +90,7 @@ export function forms(Base, { esc, icon, button, option, unique, PLATFORM }) {
           name = esc(t.config.name);
         if (action === "options") {
           this.panel = () =>
-            `<h3>${name}</h3><small>${this.t("ref")} · ${ref}</small>${["edit", "duplicate", "delete"].map((k) => button(k, this.t(k), id)).join("")}${button("cancel", this.t("cancel"))}`;
+            `<h3>${name}</h3><small>${this.t("ref")} · ${ref}</small>${["edit", "duplicate", "save_template", "delete"].map((k) => button(k, this.t(k), id)).join("")}${button("cancel", this.t("cancel"))}`;
         } else {
           this.panel =
             () => `<form data-kind="${action}" data-id="${ref}"><h3>${name}</h3>
@@ -48,24 +111,54 @@ export function forms(Base, { esc, icon, button, option, unique, PLATFORM }) {
       ]);
       return `<form data-kind="settings" data-id="${esc(a.id)}"><h3>${this.t("notifications")}</h3>
   <select name="settingsDevice">${list.map((e) => option(e.id, e.name, a.id)).join("")}</select>
+  <label>${this.t("digest")}<select name="frequency">${["instant","daily","weekly"].map(k=>option(k,this.t(k),s.frequency)).join("")}</select></label>
+  <label>${this.t("weekday")}<select name="weekday">${Array.from({length:7},(_,i)=>option(i,new Intl.DateTimeFormat(this.locale,{weekday:"long",timeZone:"UTC"}).format(Date.UTC(2024,0,i+1)),s.weekday)).join("")}</select></label>
   ${this.checkbox("enabled", s.enabled, "notify")}${this.checkbox("persistent", s.persistent)}${this.checkbox("prealert", s.prealert)}
   <label>${this.t("hour")}<select name="hour">${option("", this.t("instant"))}${Array.from({ length: 24 }, (_, i) => option(i, String(i).padStart(2, "0") + ":00", s.hour)).join("")}</select></label>
+  ${this.field("source_timeout",s.source_timeout ?? 60,"number","required min=0 max=525600")}
   <fieldset><legend>${this.t("targets")}</legend>${targets.map((k) => `<label><input type="checkbox" name="targets" value="${esc(k)}" ${s.targets.includes(k) ? "checked" : ""}>${esc(k)}</label>`).join("")}</fieldset>
+  ${this.field("vacation_until",s.vacation_until || "","date")}
+  ${button("vacation_all",this.t("vacation_all"))}
   ${this.checkbox("every_device", false)}${this.submitButtons()}</form>`;
     }
     async taskSubmit(form) {
       const kind = form.dataset.kind,
         id = form.dataset.id,
         d = new FormData(form);
-      if (kind === "settings") {
+      if (kind === "template") {
+        await this.rpc("templates", d.has("remove") ? {remove:d.get("remove")} :
+          {templates:[this.readTask(form)],...(id ? {replace:id} : {})});
+        return this.act("library");
+      }
+      if (kind === "record") {
+        const {row, date, remove} = this.pendingRecord;
+        const changes = Object.fromEntries(d);
+        if (changes.date === date) delete changes.date;
+        await this.rpc("correct_record",{entry_id:this.appliance,
+          subentry_id:row.subentry_id,record_id:row.record_id,remove,changes});
+        this.panel = this.pendingRecord = null;
+        this.offset = 0;
+        return this.details();
+      }
+      if (kind === "postpone") {
+        const payload = {};
+        if (d.get("until")) payload.until = d.get("until").replace("T", " ") + ":00";
+        else if (d.get("duration")) payload.until = new Date(Date.now() + Number(d.get("duration")) * 3600000).toISOString();
+        await this._hass.callService(PLATFORM,"snooze",payload,{entity_id:id});
+      } else if (kind === "backups") {
+        await this.rpc("backups",{days:+d.get("days"),keep:+d.get("keep")});
+      } else if (kind === "settings") {
         await this.rpc("settings", {
           entry_id: id,
           all: d.has("every_device"),
           settings: {
+            frequency:d.get("frequency"), weekday:+d.get("weekday"),
             enabled: d.has("enabled"),
+            vacation_until: d.get("vacation_until") || null,
             persistent: d.has("persistent"),
             prealert: d.has("prealert"),
             hour: d.get("hour") === "" ? null : +d.get("hour"),
+            source_timeout:Number(d.get("source_timeout")),
             targets: d.getAll("targets"),
           },
         });
@@ -164,13 +257,15 @@ export function forms(Base, { esc, icon, button, option, unique, PLATFORM }) {
         icon: "mdi:" + symbol,
         ["limit_" + type]: n,
       }));
+      for (const [i,t] of (this.library || []).entries())
+        this.presets.push({...t,key:"custom_"+i});
       return `<details><summary>${this.t("templates")}</summary><small>${this.t("template_help")}</small>${unique(
-        this.presets.map((t) => t.category),
+        this.presets.map((t) => t.category || this.t("general")),
       )
         .map(
           (c) =>
             `<h3>${esc(c)}</h3>${this.presets
-              .filter((t) => t.category === c)
+              .filter((t) => (t.category || this.t("general")) === c)
               .map(
                 (t) =>
                   `<label><input type="checkbox" name="preset" value="${t.key}"> ${icon(t.icon)} ${esc(t.name)}</label>`,
@@ -185,7 +280,7 @@ export function forms(Base, { esc, icon, button, option, unique, PLATFORM }) {
         : "";
     }
     dateInput() {
-      return new Intl.DateTimeFormat("sv-SE", {
+      return this.formatter("DateTimeFormat", "sv-SE", {
         timeZone: this._hass.config.time_zone,
         year: "numeric",
         month: "2-digit",
@@ -279,6 +374,9 @@ export function forms(Base, { esc, icon, button, option, unique, PLATFORM }) {
           (key === "states" && mode !== "state");
         field.parentElement.hidden = field.disabled;
       }
+      form.elements.source.pattern = mode === "counter" ? "sensor[.][a-z0-9_]+" : ".+";
+      for (const opt of form.querySelectorAll("#entities option"))
+        opt.disabled = mode === "counter" && !opt.value.startsWith("sensor.");
       this.suggest(el, form);
     }
     readTask(set) {
@@ -300,17 +398,18 @@ export function forms(Base, { esc, icon, button, option, unique, PLATFORM }) {
           : null;
       if (get("initial_date")?.value)
         data.initial_date = get("initial_date").value;
-      if (
-        !data.name ||
-        !(data.limit_cycles || data.limit_hours || data.limit_days)
-      )
-        throw Object.assign(Error(), { code: "invalid_data" });
+      if (!data.name)
+        throw Object.assign(Error(), { code: "missing_name", field: get("name") });
+      if (!(data.limit_cycles || data.limit_hours || data.limit_days))
+        throw Object.assign(Error(), { code: "missing_limit", field: get("limit_cycles") });
+      if (data.initial_date && data.initial_date > this.dateInput())
+        throw Object.assign(Error(), { code: "future_date", field: get("initial_date") });
       return data;
     }
     groupOptions(list) {
       const group = this.catalog.find((a) => a.general);
-      const devices = list.filter((a) => !a.general);
-      const candidates = this.catalog.filter((a) => a.can_link_general);
+      const devices = list.filter((a) => !a.general && !a.archived);
+      const candidates = this.catalog.filter((a) => a.can_link_general && !a.archived);
       const label = group
         ? group.name === this.t("general")
           ? this.t("general")
@@ -326,20 +425,21 @@ export function forms(Base, { esc, icon, button, option, unique, PLATFORM }) {
           : "";
       return `<label>${this.t("new_hint")}<select name="entry">
         ${devices.map((a) => option(a.id, a.name)).join("")}
-        ${option(group?.id || "general", label)}
+        ${group?.archived ? "" : option(group?.id || "general", label)}
         ${option("new", this.t("new_device"))}
       </select></label>${choose}`;
     }
     async extra(action, id) {
       if (action !== "add") return this.taskAction(action, id);
       const list = await this.refreshCatalog();
+      this.library = await this.rpc("templates");
       this.panel = () => `<form data-kind="create">
    <h3>${this.t("add")}</h3>
    ${this.groupOptions(list)}
    <fieldset data-appliance>
    ${this.devicePicker()}
    ${this.field("appliance", "", "text", "required maxlength=150", "empty_name")}
-   <label>${this.t("detection")}<select name="detection">${["none", "threshold", "state"].map((m) => option(m, this.t(m === "none" ? "manual" : m))).join("")}</select></label>
+   <label>${this.t("detection")}<select name="detection">${["none", "threshold", "state", "counter"].map((m) => option(m, this.t(m === "none" ? "manual" : m))).join("")}</select></label>
    ${this.field("source", "", "text", "list=entities required")}
    <datalist id="entities">${Object.keys(this._hass.states)
      .filter((k) => /^(sensor|binary_sensor|switch)\./.test(k))

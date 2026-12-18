@@ -1,6 +1,6 @@
 export function views(
   Base,
-  { esc, icon, button, option, unique, isUnavailable, STATUS_ORDER },
+  { esc, icon, button, option, unique, PLATFORM, isUnavailable, STATUS_ORDER },
 ) {
   return class extends Base {
     priority(t) {
@@ -40,7 +40,7 @@ export function views(
         .slice(0, Math.max(1, Math.min(8, c.count)));
     }
     daysTo(value) {
-      const date = new Intl.DateTimeFormat("sv-SE", {
+      const date = this.formatter("DateTimeFormat", "sv-SE", {
         timeZone: this._hass?.config?.time_zone,
         year: "numeric",
         month: "2-digit",
@@ -118,6 +118,24 @@ export function views(
     statusKey(t) {
       return Object.hasOwn(STATUS_ORDER, t.state) ? t.state : "unavailable";
     }
+    thresholds(t) {
+      if (isUnavailable(t)) return "";
+      const a = t.attributes;
+      const due = a.next_due
+        ? (a.estimated ? this.t("estimated") : this.t("deadline")) + " · " + this.date(a.next_due)
+        : this.t("no_forecast");
+      const limits = ["cycles", "hours", "days"].filter(k => a[k + "_limit"] > 0);
+      const bars = !this._config.show_progress ? "" : limits.map(k => {
+        const used = a[k + "_since_service"];
+        const limit = a[k + "_limit"];
+        const unit = k.slice(0, -1);
+        const label = (used == null ? this.t("unavailable") : this.unit(used, unit, 3)) +
+          " / " + this.unit(limit, unit, 3);
+        const pct = Math.max(0, Math.min(100, 100 * (Number(used) || 0) / limit));
+        return `<div><small>${esc(label)}</small><div class="meter" role="img" aria-label="${esc(label)}"><i style="width:${pct}%"></i></div></div>`;
+      }).join("");
+      return `<small>${esc(due)}</small>${bars}`;
+    }
     row(t) {
       const a = t.attributes,
         id = t.entity_id;
@@ -127,18 +145,54 @@ export function views(
   <small>${esc(unique([this.deviceName(this.device(t)), a.category]).join(" · "))}</small>
   <h3>${button("info", esc(a.task || a.friendly_name || id), id, "plain")}</h3></div>
   <span class="pill">${this.t(t.state === "overdue" && a.next_due && this.daysTo(a.next_due) === 0 && a.days_remaining <= 0 && a.days_limit ? "due_today" : this.statusKey(t))} · ${p}%</span></div>
-  ${this._config.show_progress && !this._config.circular ? `<div class="meter"><i style="width:${p}%"></i></div>` : ""}
+  ${this.thresholds(t)}
   <div class="line"><small>${esc(this.hint(t))}</small><small>${this.t("last")} · ${this.date(a.last_service)}</small></div>
   ${a.instructions ? `<p>${esc(a.instructions)}</p>` : ""}
   <div class="actions">${this.actions(t)}</div></article>`;
+    }
+    async applianceView(id) {
+      const tasks = this.tasks().filter(t => this.device(t) === id);
+      if (!id || !tasks.length) return;
+      const find = key => Object.values(this._hass.entities || {}).find(e =>
+        e.platform === PLATFORM && e.device_id === id && e.translation_key === key);
+      const state = key => this._hass.states[find(key)?.entity_id];
+      const counter = state("cycles"), runtime = state("runtime");
+      const a = counter?.attributes || {};
+      const values = [];
+      if (!isUnavailable(counter) && (!a.counter_source || a.counter_reading != null))
+        values.push(this.unit(+(a.counter_reading ?? counter.state), "cycle"));
+      if (!isUnavailable(runtime)) values.push(this.unit(+runtime.state, "hour"));
+      if (a.counter_source) values.push(a.counter_reset ? this.t("counter_reset") : a.counter_reading == null ? this.t("unavailable") : a.counter_source);
+      else if (a.detection_mode === "none") values.push(this.t("manual"));
+      else {
+        const running = state("cycle_running");
+        const active = !isUnavailable(running) ? running.state === "on" :
+          a.detection_mode && !isUnavailable(counter) ? a.cycle_in_progress : null;
+        values.push(this.t(active == null ? "unavailable" : active ? "running" : "idle"));
+      }
+      let history = [];
+      if (this.admin) {
+        const entry = (await this.refreshCatalog()).find(e => e.device === id);
+        if (entry) history = (await this.rpc("journal", {entry_id:entry.id})).rows.slice(0,5);
+      }
+      this.panel = () => `<h3>${esc(this.deviceName(id))}</h3>
+        <p>${esc(values.join(" · "))}</p>
+        ${tasks.map(t => `<article><b>${esc(t.attributes.task || t.entity_id)}</b>
+          ${esc(this.hint(t))} ${t.attributes.next_due ?
+            (t.attributes.estimated ? this.t("estimated")+" · " : "") + this.date(t.attributes.next_due) : ""}</article>`).join("")}
+        ${this.admin ? `<h3>${this.t("journal")}</h3>` +
+          (history.map(r => `<p>${esc(r.task)} · ${this.date(r.date)} · ${esc(this.money(r.cost,r.currency))}</p>`).join("") || this.t("empty")) : ""}
+        ${button("cancel",this.t("back"))}`;
+      this._render();
     }
     actions(t) {
       if (isUnavailable(t)) return "";
       const id = t.entity_id;
       return (
+        (this.device(t) ? button("appliance_view", this.t("appliance_view"), this.device(t)) : "") +
         button("done", this.t("done"), id) +
         (["due_soon", "overdue"].includes(t.state)
-          ? button("later", this.t("later"), id)
+          ? button("later", this.t("postpone"), id)
           : "") +
         (this.admin ? button("options", this.t("tools"), id) : "")
       );
@@ -151,6 +205,9 @@ export function views(
           this.counters.find((id) => this._hass.entities[id]?.device_id === d));
       const counter = this._hass.states[c];
       if (!this._config.show_counter || isUnavailable(counter)) return "";
+      const a = counter.attributes;
+      if (a.counter_source)
+        return `<footer><small>${a.counter_reset ? this.t("counter_reset") : a.counter_reading == null ? this.t("unavailable") : this.unit(a.counter_reading, "cycle")}</small></footer>`;
       return `<footer><small>${this.unit(+counter.state, "cycle")} ${counter.attributes.cycle_in_progress ? this.t("running") : ""}</small>${button("cycle", this.t("add_cycle"), c)}</footer>`;
     }
     navigation() {
@@ -185,18 +242,20 @@ export function views(
     "category",
     "category",
     tasks.map((t) => t.attributes.category),
-  )}</div>`;
+  )}
+  ${select("group", "group_by", ["appliance","category","area","urgency"], k => this.t(k))}
+  ${button("reset_filters", this.t("reset_filters"))}</div>`;
     }
     calendar(tasks) {
       const month = new Date(this.dateInput());
       month.setUTCDate(1);
       month.setUTCMonth(month.getUTCMonth() + this.month);
-      const fmt = new Intl.DateTimeFormat(this.locale, {
+      const fmt = this.formatter("DateTimeFormat", this.locale, {
         month: "long",
         year: "numeric",
         timeZone: "UTC",
       });
-      const local = new Intl.DateTimeFormat(this.locale, {
+      const local = this.formatter("DateTimeFormat", this.locale, {
         month: "long",
         year: "numeric",
         timeZone: this._hass.config.time_zone,
@@ -222,8 +281,10 @@ export function views(
           .join("")
       );
     }
-    async details() {
-      const list = await this.refreshCatalog();
+    async details(reload = false) {
+      const list = reload || !this.catalog.length
+        ? await this.refreshCatalog()
+        : this.catalog.filter(a => !this._config.device || this._config.device === a.device);
       const entry = list.find((a) => a.id === this.appliance) || list[0];
       if (!entry) return;
       this.appliance = entry.id;
@@ -235,9 +296,42 @@ export function views(
       });
       this._render();
     }
+    editRecord(index, remove) {
+      const row = this.result.rows[index];
+      const date = new Intl.DateTimeFormat("sv-SE", {timeZone:this._hass.config.time_zone})
+        .format(new Date(row.date));
+      this.pendingRecord = {row, date, remove};
+      this.panel = () => `<form data-kind="record"><h3>${esc(row.task)}</h3>
+        ${remove ? this.t("undo_warning") : this.field("date",date,"date",`required max="${this.dateInput()}"`) +
+          this.field("note",row.note) + this.field("part",row.part) +
+          this.field("cost",row.cost,"number","min=0 step=0.01 required")}
+        ${this.submitButtons()}</form>`;
+      this._render();
+    }
+    comparisons() {
+      const rows = this.result;
+      const metrics = ["cycles","hours","services","overdue","cost"];
+      const summary = (title, items) => `<article><b>${esc(title)}</b>` +
+        [0,1].map(i => {
+          const bucket=items.map(d => d.periods[i]);
+          const categories=Object.create(null);
+          for (const v of bucket) for (const [k,c] of Object.entries(v.categories))
+            categories[k]=(categories[k]||0)+c;
+          return `<small>${esc(bucket[0].start)} — ${esc(bucket[0].end)}
+            ${bucket.some(v=>v.partial) ? this.t("partial") : ""}</small>` +
+            metrics.map(k => {
+              const sum=bucket.reduce((n,r)=>n+r[k],0);
+              return `<p>${this.t(k)} · ${k==="cost" ? this.money(sum) : sum.toLocaleString(this.locale,{maximumFractionDigits:2})}</p>`;
+            }).join("") + Object.entries(categories).map(([k,v]) =>
+              `<small>${esc(k||this.t("general"))} · ${this.money(v)}</small>`).join("");
+        }).join("") + "</article>";
+      return button("tab",this.t("back"),"statistics") +
+        (rows.length ? summary(this.t("all"),rows) + rows.map(d=>summary(d.name,[d])).join("") : this.t("empty"));
+    }
     detailsView() {
       const r = this.result;
       if (!r) return this.t("empty");
+      if (this.tab==="comparisons") return this.comparisons();
       const selector = `<select data-view="appliance" aria-label="${this.t("appliance")}">${this.catalog
         .filter((a) => !this._config.device || a.device === this._config.device)
         .map((a) => option(a.id, a.name, this.appliance))
@@ -248,8 +342,8 @@ export function views(
           `<div class="line"><input class="grow" data-view="query" type="search" value="${esc(this.query)}" placeholder="${this.t("search")}">${button("refresh", this.t("search"))}</div>` +
           r.rows
             .map(
-              (v) =>
-                `<article><header><b>${esc(v.task)}</b>${this.money(v.cost, v.currency)}</header><small>${this.date(v.date)} · ${this.unit(v.cycles, "cycle")} · ${this.unit(v.hours, "hour")}</small>${esc([v.part, v.note].filter(Boolean).join(" · "))}</article>`,
+              (v,i) =>
+                `<article><header><b>${esc(v.task)}</b>${this.money(v.cost, v.currency)}</header><small>${this.date(v.date)} · ${this.unit(v.cycles, "cycle")} · ${this.unit(v.hours, "hour")}</small>${esc([v.part, v.note].filter(Boolean).join(" · "))}<div class="actions">${button("edit_record",this.t("edit"),i)}${button("undo_record",this.t("undo_record"),i)}</div></article>`,
             )
             .join("") +
           `<footer>${this.offset ? button("page", this.t("back"), "-30") : ""}${r.total}${this.offset + 30 < r.total ? button("page", this.t("next"), "30") : ""}</footer>`
@@ -260,7 +354,9 @@ export function views(
           groups[k] = (groups[k] || 0) + v;
       return (
         selector +
-        `<div class="line">${[7, 30, 365].map((d) => button("period", this.unit(d, "day"), d, this.period === d ? "active" : "")).join("")}</div>` +
+          (this._config.device || this._config.entities?.length ? "" :
+            button("compare",this.t("monthly"),"monthly")+button("compare",this.t("yearly"),"yearly")) +
+          `<div class="line">${[7, 30, 365].map((d) => button("period", this.unit(d, "day"), d, this.period === d ? "active" : "")).join("")}</div>` +
         ["cycles", "hours", "services", "overdue", "cost"]
           .map((k) => {
             const values = r.map((v) => v[k]),
@@ -280,7 +376,7 @@ export function views(
     }
     menu() {
       return this.admin
-        ? ["settings", "download", "csv", "import"]
+        ? ["settings", "library", "archives", "backups", "download", "csv", "import"]
             .map((k) => button(k, this.t(k)))
             .join("")
         : "";
@@ -288,12 +384,13 @@ export function views(
     content(tasks) {
       if (this.tab === "calendar") return this.calendar(tasks);
       if (this.tab !== "tasks" && this.admin) return this.detailsView();
+      this.saveFilters(tasks);
       const rows = this.selected(tasks);
       this.visibleCount = rows.length;
       return (
         this.controls(tasks) +
-        (rows.map((t) => this.row(t)).join("") ||
-          `<p class="muted">${this.t("empty")}</p>`) +
+        `<div data-selection ${rows.length ? "" : "hidden"}>${button("select_tasks",this.t("select_tasks"))}</div>` +
+        '<div data-rows>' + (rows.length ? '' : this.t('empty')) + '</div>' +
         this.footer(tasks) +
         `<div class="actions">${this.menu()}</div>`
       );
