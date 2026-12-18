@@ -389,6 +389,30 @@ async def test_restart_unknown_source(
     assert (state.cycles, state.runtime) == (0, 0)
 
 
+async def test_separate_journal(hass, manual_entry, setup_integration):
+    """Frequent counter writes keep the last committed journal slot."""
+    from unittest.mock import patch
+
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    key = _only_task(manual_entry)
+    await c.async_mark_serviced(key, note="Filter")
+    snapshot = await c._store.async_load()
+    slot = snapshot["journal_slot"]
+    assert "history" not in snapshot["tasks"][key]
+    await c.async_add_cycles(1)
+    await c._async_save(immediate=True)
+    assert (await c._store.async_load())["journal_slot"] == slot
+    with (
+        patch.object(type(c._store), "async_save", side_effect=OSError("interrupted")),
+        pytest.raises(OSError, match="interrupted"),
+    ):
+        await c.async_mark_serviced(key, note="Interrupted")
+    assert len((await c._journals[slot].async_load())[key]) == 1
+    await hass.config_entries.async_reload(manual_entry.entry_id)
+    assert manual_entry.runtime_data.journal()["total"] == 2
+
+
 async def test_initial_state_saved(manual_entry, setup_integration):
     """Persist the calendar baseline even without any usage."""
     await setup_integration(manual_entry)
@@ -683,3 +707,50 @@ async def test_cached_calendar_live_hours(
     await hass.async_block_till_done()
     await _advance(hass, freezer, 180)
     assert detecting_entry.runtime_data.data.progress[key].hours_since == 0.05
+
+
+@pytest.mark.parametrize("version", [1, 2])
+async def test_inline_storage(hass, manual_entry, setup_integration, version):
+    """Only switch to a new storage version with a complete journal."""
+    from homeassistant.helpers.storage import Store
+    from homeassistant.util import dt as dt_util
+
+    key = _only_task(manual_entry)
+    store = Store(hass, version, f"appliance_care.{manual_entry.entry_id}")
+    record = {
+        "date": dt_util.utcnow().isoformat(),
+        "note": "legacy",
+        "cycles": 9,
+        "hours": 0,
+        "currency": "EUR",
+        "part": None,
+        "cost": 0,
+        "overdue": False,
+    }
+    await store.async_save(
+        {
+            "appliance": {"cycles": 9, "runtime": 0},
+            "tasks": {
+                key: {
+                    "history": [record],
+                    "baseline_cycles": 9,
+                    "baseline_runtime": 0,
+                    "last_service": record["date"],
+                    "service_count": 1,
+                }
+            },
+        }
+    )
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    snapshot = await c._store.async_load()
+    assert c._store.version > version
+    assert snapshot["appliance"]["cycles"] == 9
+    assert (await c._journals[snapshot["journal_slot"]].async_load())[key] == [record]
+    await hass.config_entries.async_reload(manual_entry.entry_id)
+    assert manual_entry.runtime_data.data.tasks[key].history == [record]
+    if version == 1:
+        await store.async_save(snapshot)
+        from custom_components.appliance_care.storage import MaintenanceStore
+
+        assert await MaintenanceStore(hass, 3, store.key).async_load() == snapshot

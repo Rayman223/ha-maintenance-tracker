@@ -71,7 +71,7 @@ EVENT_MAINTENANCE_COMPLETED: Final = f"{DOMAIN}_maintenance_completed"
 # --- Internals ---------------------------------------------------------------
 
 CONFIG_VERSION: Final = 1
-STORAGE_VERSION: Final = 2
+STORAGE_VERSION: Final = 3  # Version 2 uses inline journals.
 EXPORT_VERSION: Final = 1
 
 #: How often accumulated runtime is flushed while a cycle is running.

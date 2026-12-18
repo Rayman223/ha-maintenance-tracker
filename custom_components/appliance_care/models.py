@@ -139,15 +139,15 @@ class TaskState:
             notified=bool(data.get("notified", False)),
         )
 
-    def as_dict(self) -> dict[str, Any]:
-        """Serialise for storage."""
+    def as_dict(self, *, include_history: bool = True) -> dict[str, Any]:
+        """Serialise for storage or portable backups."""
         return {
             "baseline_cycles": self.baseline_cycles,
             "baseline_runtime": self.baseline_runtime,
             "last_service": _dump_dt(self.last_service),
             "service_count": self.service_count,
             "last_note": self.last_note,
-            "history": list(self.history),
+            **({"history": list(self.history)} if include_history else {}),
             "usage_due": _dump_dt(self.usage_due),
             "sent_targets": sorted(self.sent_targets),
             "alert": self.alert,

@@ -11,9 +11,24 @@ class MaintenanceStore(Store[dict[str, Any]]):
     """Keep the original file until the entire migration validates."""
 
     async def _async_migrate_func(self, old_major_version, old_minor_version, old_data):
-        """Give version one journals an explicit inline storage marker."""
-        if (old_major_version, old_minor_version) != (1, 1):
+        """Validate legacy journals before switching to separate storage."""
+        if (old_major_version, old_minor_version) not in ((1, 1), (2, 1)):
             raise ValueError("Unsupported maintenance storage version")
+        # Early builds of this feature already wrote external journals as v1.
+        if old_major_version == 1 and old_data.get("journal_slot") is not None:
+            slot = old_data["journal_slot"]
+            if type(slot) is not int or slot not in (0, 1):
+                raise ValueError("Invalid journal slot")
+            journal = await Store(
+                self.hass, 1, f"{self.key}.journal_{slot}"
+            ).async_load()
+            if (
+                not isinstance(journal, dict)
+                or journal.keys() != old_data["tasks"].keys()
+                or any(not isinstance(rows, list) for rows in journal.values())
+            ):
+                raise ValueError("Missing or incomplete maintenance journal")
+            return old_data
         appliance = old_data["appliance"]
         tasks = old_data["tasks"]
         if not {"cycles", "runtime"} <= appliance.keys():

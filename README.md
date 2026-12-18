@@ -179,7 +179,7 @@ explicitly configured counter.
 
 ## Backups and imports
 
-Configuration and portable backups remain at version 1. Internal storage version 2 explicitly marks inline histories. Validation precedes atomic replacement. Keep a backup before upgrading. An older installation cannot read version 2 directly.
+Configuration and portable backups remain at version 1. Internal storage version 3 separates histories from counters and reads versions 1 and 2. Validation precedes atomic replacement. Keep a backup before upgrading. An older installation cannot read version 3 directly.
 
 Administrators can export a JSON backup from the manager. To restore it, choose
 **Import**, preview the file and select the appliances to create. Existing names
