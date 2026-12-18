@@ -9,12 +9,10 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from math import isfinite
 from typing import Any
-from uuid import uuid4
 
 from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import (
     CALLBACK_TYPE,
     Event,
@@ -34,18 +32,14 @@ from homeassistant.util import dt as dt_util
 
 from . import reminders
 from .const import (
-    CONF_ACTIVE_STATES,
     CONF_DETECTION_MODE,
     CONF_IDLE_DEBOUNCE,
     CONF_MIN_ACTIVE_DURATION,
-    CONF_POWER_THRESHOLD,
     CONF_SOURCE_ENTITY,
     DEFAULT_IDLE_DEBOUNCE,
     DEFAULT_MIN_ACTIVE_DURATION,
-    DEFAULT_POWER_THRESHOLD,
     DETECTION_MODE_NONE,
     DETECTION_MODE_STATE,
-    DETECTION_MODE_THRESHOLD,
     DOMAIN,
     EVENT_CYCLE_COMPLETED,
     EVENT_MAINTENANCE_COMPLETED,
@@ -59,6 +53,8 @@ from .const import (
     STORAGE_VERSION,
     SUBENTRY_TYPE_TASK,
 )
+from .detection import IGNORED_STATES, accumulate_runtime, is_active
+from .interventions import record_service
 from .models import (
     ApplianceState,
     MaintenanceData,
@@ -66,13 +62,13 @@ from .models import (
     TaskState,
     compute_progress,
 )
+from .statistics import statistics, usage_rates
 from .storage import MaintenanceStore
 
 _LOGGER = logging.getLogger(__name__)
 
 type MaintenanceConfigEntry = ConfigEntry[MaintenanceCoordinator]
 
-_IGNORED_STATES = {STATE_UNAVAILABLE, STATE_UNKNOWN, None}
 
 #: Delay before the debounced write of counters to disk.
 _SAVE_DELAY = 10
@@ -638,43 +634,13 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     def statistics(self, days: int = 30) -> list[dict[str, Any]]:
         """Return local daily totals, including days with no activity."""
-        today = dt_util.now().date()
-        start = today - timedelta(days=days - 1)
-        result = {}
-        for index in range(days):
-            key = (start + timedelta(days=index)).isoformat()
-            cycles, seconds = self._state.appliance.daily.get(key, [0, 0])
-            result[key] = {
-                "date": key,
-                "cycles": cycles,
-                "hours": round(seconds / SECONDS_PER_HOUR, 4),
-                "services": 0,
-                "overdue": 0,
-                "cost": 0.0,
-                "categories": {},
-            }
-        for task_id, task in self._state.tasks.items():
-            entry = self.config_entry.subentries.get(task_id)
-            if not entry:
-                continue
-            category = entry.data.get("category") or ""
-            for row in task.history:
-                key = (
-                    dt_util.as_local(datetime.fromisoformat(row["date"]))
-                    .date()
-                    .isoformat()
-                )
-                if key in result:
-                    day = result[key]
-                    day["services"] += 1
-                    day["overdue"] += int(row["overdue"])
-                    if row["currency"] == self.hass.config.currency:
-                        day["cost"] = round(day["cost"] + row["cost"], 2)
-                        groups = day["categories"]
-                        groups[category] = round(
-                            groups.get(category, 0) + row["cost"], 2
-                        )
-        return list(result.values())
+        return statistics(
+            self._state,
+            self.config_entry.subentries,
+            self.hass.config.currency,
+            dt_util.now().date(),
+            days,
+        )
 
     def comparisons(self, yearly: bool):
         """Compare local calendar periods through the same day of each."""
@@ -726,19 +692,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     @staticmethod
     def _compute_rates(appliance, today):
-        count = min(30, (today - date.fromisoformat(appliance.tracking_since)).days + 1)
-        if count < 7:
-            return 0, 0
-        rows = [
-            appliance.daily.get((today - timedelta(days=i)).isoformat(), [0, 0])
-            for i in range(count)
-        ]
-        # A recent week reacts to routine changes but keeps all weekdays.
-        weight = count + 7
-        recent = rows + rows[:7]
-        return sum(r[0] for r in recent) / weight, sum(
-            r[1] for r in recent
-        ) / weight / SECONDS_PER_HOUR
+        return usage_rates(appliance, today)
 
     def _check_manual(self) -> None:
         if self.detection_mode == "counter":
@@ -787,39 +741,20 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 translation_domain=DOMAIN, translation_key="invalid_service"
             )
         progress = self.data.progress[subentry_id]
-        if not task.history and not task.service_count and task.last_service:
-            task.original = {
-                "date": task.last_service.isoformat(),
-                "cycles": task.baseline_cycles,
-                "seconds": task.baseline_runtime,
-            }
         self._journal_dirty = True
         self._journal_index = None
-        task.history.append(
-            {
-                "record_id": uuid4().hex,
-                "seconds": self._state.appliance.runtime,
-                "date": when.isoformat(),
-                "note": note,
-                "part": part,
-                "cost": round(cost, 2),
-                "currency": self.hass.config.currency,
-                "cycles": self._state.appliance.cycles,
-                "hours": round(self._state.appliance.runtime / SECONDS_PER_HOUR, 3),
-                "overdue": progress.is_overdue,
-            }
-        )
-        task.service_count += 1
-        if len(task.history) > 1 and task.last_service and when < task.last_service:
-            # A historical entry must not rebase current usage or clear alerts.
+        if not record_service(
+            task,
+            self._state.appliance,
+            when,
+            note,
+            part,
+            cost,
+            self.hass.config.currency,
+            progress.is_overdue,
+        ):
             await self._async_commit()
             return
-        task.baseline_cycles = self._state.appliance.cycles
-        task.baseline_runtime = self._state.appliance.runtime
-        task.usage_due = None
-        task.last_service = when
-        task.last_note = note
-        task.notified = False
 
         self.clear_alert(subentry_id)
         self.hass.bus.async_fire(
@@ -949,7 +884,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         delay = self.reminders["source_timeout"]
         tag = f"{DOMAIN}_source_{self.config_entry.entry_id}"
         state = self.hass.states.get(source) if source else None
-        valid = state is not None and state.state not in _IGNORED_STATES
+        valid = state is not None and state.state not in IGNORED_STATES
         if valid and self.detection_mode != DETECTION_MODE_STATE:
             try:
                 value = float(state.state)
@@ -990,26 +925,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         ``None`` means "no usable reading": unavailable sources are ignored
         rather than treated as idle, so a flaky sensor cannot cut a cycle short.
         """
-        if state is None or state.state in _IGNORED_STATES:
-            return None
-
-        if self.detection_mode == DETECTION_MODE_STATE:
-            active_states = self._options.get(CONF_ACTIVE_STATES) or []
-            return state.state in active_states
-
-        if self.detection_mode == DETECTION_MODE_THRESHOLD:
-            try:
-                value = float(state.state)
-            except (TypeError, ValueError):
-                return None
-            if not isfinite(value):
-                return None
-            threshold = float(
-                self._options.get(CONF_POWER_THRESHOLD, DEFAULT_POWER_THRESHOLD)
-            )
-            return value > threshold
-
-        return None
+        return is_active(state, self._options)
 
     async def _async_restore_in_flight_cycle(self) -> None:
         """Resume or close a cycle that was running when Home Assistant stopped."""
@@ -1161,13 +1077,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             return
 
         now = dt_util.utcnow()
-        elapsed = (now - appliance.last_tick).total_seconds()
-        appliance.last_tick = now
-        if elapsed <= 0:
-            return
-
-        appliance.runtime += elapsed
-        appliance.cycle_runtime += elapsed
+        accumulate_runtime(appliance, now)
 
     def _discard_cycle(self) -> None:
         """Roll back an in-flight cycle without counting it."""
