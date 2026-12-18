@@ -378,6 +378,28 @@ async def test_initial_state_saved(manual_entry, setup_integration):
     )
 
 
+async def test_out_of_order(hass, manual_entry, setup_integration):
+    """Preserve the current baseline when filling a gap in history."""
+    from homeassistant.util import dt as dt_util
+
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    key = _only_task(manual_entry)
+    last = dt_util.utcnow() - timedelta(days=1)
+    await c.async_mark_serviced(key, serviced_at=last)
+    await c.async_mark_serviced(key, serviced_at=last, note="latest")
+    await c.async_add_cycles(10)
+    await c.async_mark_serviced(key, serviced_at=last - timedelta(days=30), cost=42)
+    await hass.config_entries.async_reload(manual_entry.entry_id)
+    c = manual_entry.runtime_data
+    p = c.data.progress[key]
+    assert p.last_service == last
+    assert p.cycles_since == 10
+    assert p.last_note == "latest"
+    assert p.service_count == 3
+    assert sum(day["cost"] for day in c.statistics(40)) == 42
+
+
 async def test_history_filters_and_reload(hass, manual_entry, setup_integration):
     """Keep parts, prices and previous notes after a reload."""
     await setup_integration(manual_entry)

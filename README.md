@@ -174,7 +174,7 @@ from 80% and critical when due. Compact and badge cards hide when empty.
 Tasks without a predictable date appear when the warning threshold is reached.
 Select a task name or tile icon for entity details. Confirm completion with the
 date, note, part and cost. Backdating changes the recorded date and uses current
-meter readings. A common cycle counter appears only for one device or an
+meter readings. An entry older than the latest recorded service only updates the journal, costs and intervention count. A common cycle counter appears only for one device or an
 explicitly configured counter.
 
 ## Backups and imports
