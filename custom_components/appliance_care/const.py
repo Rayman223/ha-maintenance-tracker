@@ -22,6 +22,7 @@ DETECTION_MODE_NONE: Final = "none"
 DETECTION_MODE_THRESHOLD: Final = "threshold"
 DETECTION_MODE_STATE: Final = "state"
 DETECTION_MODES: Final = [
+    "counter",
     DETECTION_MODE_NONE,
     DETECTION_MODE_THRESHOLD,
     DETECTION_MODE_STATE,
@@ -69,7 +70,9 @@ EVENT_MAINTENANCE_COMPLETED: Final = f"{DOMAIN}_maintenance_completed"
 
 # --- Internals ---------------------------------------------------------------
 
+CONFIG_VERSION: Final = 1
 STORAGE_VERSION: Final = 3  # Version 2 uses inline journals.
+EXPORT_VERSION: Final = 1
 
 #: How often accumulated runtime is flushed while a cycle is running.
 RUNTIME_TICK_SECONDS: Final = 60
