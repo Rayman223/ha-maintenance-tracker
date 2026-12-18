@@ -111,6 +111,14 @@ RECORD = vol.Schema(
 def parse_state(item):
     """Validate all records before creating the first appliance."""
     state = ApplianceState.from_dict(item.get("state", {}))
+    if state.counter_source is not None and not isinstance(state.counter_source, str):
+        raise ValueError
+    if not isinstance(state.counter_reset, bool):
+        raise ValueError
+    if state.counter_reading is not None and (
+        type(state.counter_reading) is not int or state.counter_reading < 0
+    ):
+        raise ValueError
     positive(state.runtime)
     positive(state.cycles)
     date.fromisoformat(state.tracking_since)
@@ -119,6 +127,11 @@ def parse_state(item):
         cycles, seconds = values
         positive(cycles)
         positive(seconds)
+    if state.active_since is not None:
+        pending = positive(state.cycle_runtime)
+        # A manual downward correction can leave less than the active duration.
+        # Apply the same floor as the coordinator when discarding a live cycle.
+        state.runtime = max(0.0, state.runtime - pending)
     state.active_since = state.last_tick = None
     state.cycle_runtime = 0
     tasks = []
@@ -132,6 +145,9 @@ def parse_state(item):
         saved.sent_targets.clear()
         positive(saved.baseline_cycles)
         positive(saved.baseline_runtime)
+        if item.get("state", {}).get("active_since"):
+            # Servicing during this cycle may have captured provisional hours.
+            saved.baseline_runtime = min(saved.baseline_runtime, state.runtime)
         positive(saved.service_count)
         if saved.last_service is None or saved.last_service > dt_util.utcnow():
             raise ValueError
