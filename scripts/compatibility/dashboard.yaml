@@ -1,0 +1,4 @@
+views:
+  - title: Maintenance
+    cards:
+      - type: custom:appliance-care-card
