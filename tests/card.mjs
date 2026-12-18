@@ -321,3 +321,20 @@ test("reconfiguring a mounted manager rebuilds its header and filters", () => {
   c.setConfig({title:"Changed"});
   assert.equal(renders, 2);
 });
+
+test("manager shows every active threshold and labels estimates",()=>{
+  const c=new Card();
+  c.setConfig({});
+  c.locale="fr";
+  c._hass={config:{time_zone:"Europe/Brussels"}};
+  const task={state:"overdue",attributes:{next_due:"2026-03-03",estimated:true,days_limit:30,days_since_service:35,cycles_limit:5,cycles_since_service:3,hours_limit:8,hours_since_service:2}};
+  const html=c.thresholds(task);
+  assert.equal(html.match(/class="meter"/g).length,3);
+  assert.match(html,/estimated/);
+  c._strings = {hour_other:"{n} heures",hour_one:"{n} heure"};
+  task.attributes.hours_limit = 0.01;
+  task.attributes.hours_since_service = 0.005;
+  assert.match(c.thresholds(task), /0,005 heure \/ 0,01 heure/);
+  assert.match(html,/width:100%/);
+  assert.equal(c.thresholds({state:"unavailable"}),"");
+});

@@ -168,5 +168,7 @@
   "water": "Replace water filter",
   "yesterday": "Yesterday",
   "counter": "Cycle counter (cumulative sensor)",
-  "counter_reset": "Counter decreased. Save manual mode, then select the counter again."
+  "counter_reset": "Counter decreased. Save manual mode, then select the counter again.",
+  "deadline": "Next due",
+  "no_forecast": "No forecast available"
 }

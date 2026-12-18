@@ -178,7 +178,7 @@ class TaskStatusSensor(MaintenanceTaskEntity, SensorEntity):
             "cycles_since_service": progress.cycles_since,
             "cycles_limit": progress.limits.cycles,
             "cycles_remaining": progress.remaining_cycles,
-            "hours_since_service": round(progress.hours_since, 1),
+            "hours_since_service": progress.hours_since,
             "hours_limit": progress.limits.hours,
             "hours_remaining": progress.remaining_hours,
             "days_since_service": (

@@ -168,7 +168,7 @@ device: 1f2e3d4c5b6a79889900112233445566
 
 ![Badge mode](docs/images/badge.png)
 
-The manager lists the most urgent tasks first. Select a status or priority to filter,
+The manager displays the next deadline and a usage bar per active threshold. It labels projected dates separately. The manager lists the most urgent tasks first. Select a status or priority to filter,
 then select it again to clear. Priority is low below 60%, medium from 60%, high
 from 80% and critical when due. Compact and badge cards hide when empty.
 Tasks without a predictable date appear when the warning threshold is reached.
