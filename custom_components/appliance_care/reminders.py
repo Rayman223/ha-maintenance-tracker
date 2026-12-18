@@ -2,6 +2,7 @@
 
 import json
 import logging
+from datetime import timedelta
 from pathlib import Path
 from secrets import token_hex
 
@@ -12,6 +13,8 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, STATUS_DUE_SOON, STATUS_OK, STATUS_OVERDUE
 
 DEFAULTS = {
+    "frequency": "instant",
+    "weekday": 0,
     "enabled": True,
     "persistent": True,
     "hour": None,
@@ -37,6 +40,12 @@ async def deliver(coordinator, key, progress, task):
     stage = progress.status
     if stage == STATUS_OK or not options["enabled"] or not progress.limits.notify:
         if task.alert or task.snooze_until:
+            coordinator.clear_alert(key)
+            return True
+        return False
+
+    if options["frequency"] != "instant":
+        if task.alert:
             coordinator.clear_alert(key)
             return True
         return False
@@ -101,3 +110,102 @@ async def deliver(coordinator, key, progress, task):
         else:
             changed = True
     return changed
+
+
+async def send_digests(hass, appliances):
+    """Send at most one digest per destination for the current schedule."""
+    now = dt_util.now()
+    groups = {}
+    changed = set()
+    for entry in appliances:
+        c = entry.runtime_data
+        opts = c.reminders
+        frequency = opts["frequency"]
+        if frequency == "instant" or not opts["enabled"]:
+            continue
+        hour = opts["hour"] if opts["hour"] is not None else 9
+        if now.hour < hour and frequency == "daily":
+            continue
+        day = now.date()
+        if frequency == "weekly":
+            day -= timedelta(days=(day.weekday() - opts["weekday"]) % 7)
+            if day == now.date() and now.hour < hour:
+                continue
+        slot = day.isoformat()
+        if slot < c.digest_since:
+            continue
+        lines = []
+        for key, p in c.data.progress.items():
+            task = c.data.tasks[key]
+            if (
+                not p.limits.notify
+                or p.status == STATUS_OK
+                or (p.status == STATUS_DUE_SOON and not opts["prealert"])
+                or (task.snooze_until and task.snooze_until > now)
+                or key not in entry.subentries
+            ):
+                continue
+            lines.append(
+                (
+                    p.status != STATUS_OVERDUE,
+                    entry.title,
+                    c.task_title(key),
+                    c.messages[p.status],
+                )
+            )
+        targets = set(opts["targets"])
+        if opts["persistent"]:
+            targets.add(None)
+        for target in targets:
+            if c.digest_sent.get(target or "_local", "") >= slot:
+                continue
+            if not lines:
+                # Close empty slots too. New tasks wait for the next scheduled digest.
+                c.digest_sent[target or "_local"] = slot
+                changed.add(c)
+                continue
+            groups.setdefault(target, []).append((c, slot, lines))
+    for target, items in groups.items():
+        lines = sorted(line for _, _, rows in items for line in rows)
+        message = "\n".join(
+            f"{status} · {name} · {task}" for _, name, task, status in lines
+        )
+        title = items[0][0].messages["digest"]
+        if target is None:
+            # A later schedule must not overwrite an earlier group's report.
+            schedules = {}
+            for c, _, rows in items:
+                opts = c.reminders
+                hour = opts["hour"] if opts["hour"] is not None else 9
+                weekday = opts["weekday"] if opts["frequency"] == "weekly" else "daily"
+                schedules.setdefault((weekday, hour), []).extend(rows)
+            for (weekday, hour), rows in schedules.items():
+                persistent_notification.async_create(
+                    hass,
+                    "\n".join(
+                        f"{status} · {name} · {task}"
+                        for _, name, task, status in sorted(rows)
+                    ),
+                    title=title,
+                    notification_id=f"{DOMAIN}_digest_{weekday}_{hour}",
+                )
+        else:
+            if not hass.services.has_service("notify", target):
+                continue
+            try:
+                await hass.services.async_call(
+                    "notify",
+                    target,
+                    {"title": title, "message": message},
+                    blocking=True,
+                )
+            except (HomeAssistantError, OSError):
+                logging.getLogger(__name__).exception(
+                    "Could not send maintenance digest"
+                )
+                continue
+        for c, slot, _ in items:
+            c.digest_sent[target or "_local"] = slot
+            changed.add(c)
+    for c in changed:
+        await c.async_save_digest()

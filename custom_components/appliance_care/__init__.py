@@ -45,6 +45,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MaintenanceConfigEntry) 
 
     # Adding, editing or removing a task updates the entry; reloading is what
     # creates and removes the matching entities.
+    hass.data[DOMAIN + "_subscribe_digest"](entry)
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     return True
 

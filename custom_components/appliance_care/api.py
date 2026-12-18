@@ -1,5 +1,7 @@
 """Management commands for Appliance Care dashboards and automations."""
 
+import asyncio
+from datetime import timedelta
 from types import MappingProxyType
 
 import voluptuous as vol
@@ -13,11 +15,12 @@ from homeassistant.exceptions import (
 )
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
-from . import transfer
+from . import reminders, transfer
 from .const import CONF_DETECTION_MODE, DETECTION_MODE_NONE, DOMAIN, GENERAL_GROUP_ID
 
 
@@ -77,6 +80,8 @@ APPLIANCE = vol.Schema(
 )
 SETTINGS = vol.Schema(
     {
+        vol.Optional("frequency"): vol.In(["instant", "daily", "weekly"]),
+        vol.Optional("weekday"): vol.All(int, vol.Range(min=0, max=6)),
         vol.Optional("enabled"): bool,
         vol.Optional("persistent"): bool,
         vol.Optional("prealert"): bool,
@@ -418,6 +423,32 @@ async def dashboard(hass, connection, msg):
 def register(hass):
     """Install commands once per instance, resolving entries on every call."""
     websocket_api.async_register_command(hass, dashboard)
+    lock = asyncio.Lock()
+
+    async def digest_timer(_now):
+        if not lock.locked():
+            async with lock:
+                await reminders.send_digests(hass, entries(hass))
+
+    cancel = None
+    active = set()
+
+    def subscribe(entry):
+        nonlocal cancel
+        if not active:
+            cancel = async_track_time_interval(hass, digest_timer, timedelta(minutes=1))
+        active.add(entry.entry_id)
+
+        def unsubscribe():
+            nonlocal cancel
+            active.discard(entry.entry_id)
+            if not active and cancel:
+                cancel()
+                cancel = None
+
+        entry.async_on_unload(unsubscribe)
+
+    hass.data[DOMAIN + "_subscribe_digest"] = subscribe
 
     async def admin(call):
         if call.service == "reload":

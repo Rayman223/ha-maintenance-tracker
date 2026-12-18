@@ -192,5 +192,9 @@
   "archive": "Archiver",
   "reactivate": "Réactiver",
   "postpone": "Reporter",
-  "until": "Ou choisir une date et une heure locales"
+  "until": "Ou choisir une date et une heure locales",
+  "digest": "Résumé des entretiens",
+  "daily": "Quotidien",
+  "weekly": "Hebdomadaire",
+  "weekday": "Jour de la semaine"
 }

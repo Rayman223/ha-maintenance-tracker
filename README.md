@@ -202,6 +202,8 @@ flags a duplicate and skips the import.
 Keep exported files private. Never upload full Home Assistant backups or
 `core.config_entries` through the card.
 
+In Notifications choose immediate delivery (default), a daily digest or a weekly digest by local weekday. Summaries use the selected hour or 09:00 and combine due items per recipient.
+
 ## Services
 
 | Service | Target | Description |

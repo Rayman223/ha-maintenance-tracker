@@ -423,6 +423,8 @@ function registerCards() {
       ]);
       return `<form data-kind="settings" data-id="${esc(a.id)}"><h3>${this.t("notifications")}</h3>
   <select name="settingsDevice">${list.map((e) => option(e.id, e.name, a.id)).join("")}</select>
+  <label>${this.t("digest")}<select name="frequency">${["instant","daily","weekly"].map(k=>option(k,this.t(k),s.frequency)).join("")}</select></label>
+  <label>${this.t("weekday")}<select name="weekday">${Array.from({length:7},(_,i)=>option(i,new Intl.DateTimeFormat(this.locale,{weekday:"long",timeZone:"UTC"}).format(Date.UTC(2024,0,i+1)),s.weekday)).join("")}</select></label>
   ${this.checkbox("enabled", s.enabled, "notify")}${this.checkbox("persistent", s.persistent)}${this.checkbox("prealert", s.prealert)}
   <label>${this.t("hour")}<select name="hour">${option("", this.t("instant"))}${Array.from({ length: 24 }, (_, i) => option(i, String(i).padStart(2, "0") + ":00", s.hour)).join("")}</select></label>
   <fieldset><legend>${this.t("targets")}</legend>${targets.map((k) => `<label><input type="checkbox" name="targets" value="${esc(k)}" ${s.targets.includes(k) ? "checked" : ""}>${esc(k)}</label>`).join("")}</fieldset>
@@ -452,6 +454,7 @@ function registerCards() {
           entry_id: id,
           all: d.has("every_device"),
           settings: {
+            frequency:d.get("frequency"), weekday:+d.get("weekday"),
             enabled: d.has("enabled"),
             persistent: d.has("persistent"),
             prealert: d.has("prealert"),

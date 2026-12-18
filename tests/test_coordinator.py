@@ -624,6 +624,28 @@ async def test_snooze_before_due(hass, manual_entry, setup_integration, freezer)
     assert task.snooze_until is None
 
 
+async def test_digest(hass, manual_entry, setup_integration):
+    """Deduplicate per destination across a reload."""
+    from custom_components.appliance_care.reminders import send_digests
+
+    calls = []
+
+    async def receive(call):
+        calls.append(call.data["message"])
+
+    hass.services.async_register("notify", "phone", receive)
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    await c.async_settings({"frequency": "daily", "targets": ["phone"], "hour": 0})
+    await c.async_add_cycles(30)
+    assert not calls
+    await send_digests(hass, [manual_entry])
+    await hass.config_entries.async_reload(manual_entry.entry_id)
+    await send_digests(hass, [manual_entry])
+    assert len(calls) == 1
+    assert "Clean the drum" in calls[0]
+
+
 async def test_late_notification_target(hass, manual_entry, setup_integration):
     """Retry a missing phone without notifying a working phone twice."""
     await setup_integration(manual_entry)
@@ -831,3 +853,25 @@ async def test_backdated_active_reference(manual_entry, setup_integration):
     assert task.last_note == "recent"
     assert c.journal()["total"] == 1
     assert c.data.progress[key].cycles_since == 2
+
+
+async def test_empty_digest_slot(hass, manual_entry, setup_integration, freezer):
+    """Tasks that become due after the scheduled report wait until tomorrow."""
+    from custom_components.appliance_care.reminders import send_digests
+
+    calls = []
+
+    async def receive(call):
+        calls.append(call.data["message"])
+
+    hass.services.async_register("notify", "phone", receive)
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    await c.async_settings({"frequency": "daily", "targets": ["phone"], "hour": 0})
+    await send_digests(hass, [manual_entry])
+    await c.async_add_cycles(30)
+    await send_digests(hass, [manual_entry])
+    assert not calls
+    freezer.tick(timedelta(days=1, hours=1))
+    await send_digests(hass, [manual_entry])
+    assert len(calls) == 1

@@ -192,5 +192,9 @@
   "archive": "Archive",
   "reactivate": "Reactivate",
   "postpone": "Postpone",
-  "until": "Or choose a local date and time"
+  "until": "Or choose a local date and time",
+  "digest": "Maintenance summary",
+  "daily": "Daily",
+  "weekly": "Weekly",
+  "weekday": "Day of week"
 }

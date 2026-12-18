@@ -170,6 +170,8 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
     async def async_setup(self) -> None:
         """Load persisted state, reconcile tasks and start cycle detection."""
         stored = await self._store.async_load() or {}
+        self.digest_since = stored.get("digest_since", dt_util.now().date().isoformat())
+        self.digest_sent = stored.get("digest_sent", {})
         self._journal_slot = stored.get("journal_slot")
         if self._journal_slot is not None:
             if type(self._journal_slot) is not int or self._journal_slot not in (0, 1):
@@ -293,6 +295,8 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     def _as_stored(self, *, compact: bool = False) -> dict[str, Any]:
         return {
+            "digest_since": self.digest_since,
+            "digest_sent": self.digest_sent,
             "journal_slot": None
             if self._journal_dirty and not compact
             else self._journal_slot,
@@ -334,6 +338,10 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 await self._store.async_save(self._as_stored())
             else:
                 self._store.async_delay_save(self._as_stored, _SAVE_DELAY)
+
+    async def async_save_digest(self):
+        """Persist successful deliveries before the next timer or restart."""
+        await self._async_save(immediate=True)
 
     async def async_remove_storage(self) -> None:
         """Delete persisted counters, when the appliance is removed."""
@@ -506,6 +514,11 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             for key, task in self._state.tasks.items():
                 if task.alert:
                     self.clear_alert(key)
+        if any(
+            options.get(k, self.reminders[k]) != self.reminders[k]
+            for k in ("frequency", "weekday")
+        ):
+            self.digest_since = dt_util.now().date().isoformat()
         self.reminders.update(options)
         if not self.reminders["persistent"]:
             for key in self._state.tasks:
