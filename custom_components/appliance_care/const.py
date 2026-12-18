@@ -70,7 +70,9 @@ EVENT_MAINTENANCE_COMPLETED: Final = f"{DOMAIN}_maintenance_completed"
 
 # --- Internals ---------------------------------------------------------------
 
-STORAGE_VERSION: Final = 1
+CONFIG_VERSION: Final = 1
+STORAGE_VERSION: Final = 2
+EXPORT_VERSION: Final = 1
 
 #: How often accumulated runtime is flushed while a cycle is running.
 RUNTIME_TICK_SECONDS: Final = 60

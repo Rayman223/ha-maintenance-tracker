@@ -25,7 +25,6 @@ from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
 )
-from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
@@ -62,6 +61,7 @@ from .models import (
     TaskState,
     compute_progress,
 )
+from .storage import MaintenanceStore
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -96,8 +96,11 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             # no state change anywhere to trigger a refresh.
             update_interval=timedelta(minutes=RECOMPUTE_INTERVAL_MINUTES),
         )
-        self._store = Store[dict[str, Any]](
-            hass, STORAGE_VERSION, f"{DOMAIN}.{config_entry.entry_id}"
+        self._store = MaintenanceStore(
+            hass,
+            STORAGE_VERSION,
+            f"{DOMAIN}.{config_entry.entry_id}",
+            atomic_writes=True,
         )
         self.counter_available = False
         self._state = MaintenanceData()
@@ -250,6 +253,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     def _as_stored(self) -> dict[str, Any]:
         return {
+            "journal_slot": None,
             "reminders": self.reminders,
             "appliance": self._state.appliance.as_dict(),
             "tasks": {
