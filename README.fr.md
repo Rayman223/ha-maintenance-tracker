@@ -12,7 +12,7 @@ Suivez les entretiens de la maison selon le nombre de cycles, le temps de foncti
 
 ## Installation
 
-Home Assistant **2025.12.0** ou supérieur est requis. La carte est incluse. Le [contrôle de compatibilité](CONTRIBUTING.md#home-assistant-compatibility) vérifie la migration depuis la version mensuelle précédente et le fonctionnement de la carte dans Chromium.
+Home Assistant **2025.12.0** ou supérieur est requis. La carte est incluse. Le [contrôle de compatibilité](CONTRIBUTING.md#home-assistant-compatibility) vérifie la migration depuis la version mensuelle précédente et le fonctionnement de la carte dans Chromium. La version minimale est également testée sous Python 3.13 avec `requirements-minimum.txt`.
 
 1. Dans HACS, ouvrez le menu puis **Dépôts personnalisés**. Ajoutez `https://github.com/Rayman223/ha-maintenance-tracker` dans la catégorie **Intégration**.
 2. Téléchargez **Appliance Care** et redémarrez Home Assistant. Pour tester une branche avant sa publication, copiez le dossier `custom_components/appliance_care` de la branche dans `config/custom_components/` puis redémarrez.

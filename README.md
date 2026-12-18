@@ -317,6 +317,7 @@ Under **Settings → Devices & services → Appliance Care**, open an entry menu
 ## Contributing
 
 See the [Home Assistant compatibility checks](CONTRIBUTING.md#home-assistant-compatibility) for the release matrix and upgrade tests.
+CI also runs the suite against Home Assistant 2025.12.0 with Python 3.13 and `requirements-minimum.txt` in a separate environment.
 
 Use Python 3.14 for the development checks, as in the GitHub Actions workflow.
 
