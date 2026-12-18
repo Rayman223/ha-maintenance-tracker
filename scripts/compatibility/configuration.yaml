@@ -1,0 +1,15 @@
+homeassistant:
+  name: Compatibility
+  time_zone: Europe/Brussels
+  latitude: 50.85
+  longitude: 4.35
+  elevation: 20
+  unit_system: metric
+frontend:
+lovelace:
+  dashboards:
+    appliance-test:
+      mode: yaml
+      title: Appliance Care
+      filename: dashboard.yaml
+recorder:
