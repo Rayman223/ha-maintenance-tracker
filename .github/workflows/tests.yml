@@ -65,3 +65,21 @@ jobs:
 
       - name: Card behavior
         run: node --test tests/*.mjs
+
+  browser:
+    name: Card in Chromium
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: npm install --no-save --ignore-scripts playwright@1.66.0
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/browser/card.mjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: card-failure
+          path: card-failure.png
+          if-no-files-found: ignore
