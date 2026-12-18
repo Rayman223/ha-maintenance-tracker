@@ -167,6 +167,15 @@
   "washer": "Washing machine",
   "water": "Replace water filter",
   "yesterday": "Yesterday",
+  "counter": "Cycle counter (cumulative sensor)",
+  "counter_reset": "Counter decreased. Save manual mode, then select the counter again.",
+  "deadline": "Next due",
+  "no_forecast": "No forecast available",
+  "group_by": "Group by",
+  "area": "Area",
+  "ungrouped": "Unassigned",
+  "reset_filters": "Clear filters",
+  "preference_id": "Card preference ID",
   "appliance_view": "Appliance details",
   "idle": "Idle"
 }
