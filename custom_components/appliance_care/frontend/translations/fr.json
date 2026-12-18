@@ -167,6 +167,8 @@
   "washer": "Lave-linge",
   "water": "Remplacer le filtre à eau",
   "yesterday": "Hier",
+  "counter": "Compteur de cycles (capteur cumulatif)",
+  "counter_reset": "Compteur en baisse. Enregistrez le mode manuel puis sélectionnez à nouveau le compteur.",
   "deadline": "Prochaine échéance",
   "no_forecast": "Date non estimable"
 }

@@ -7,6 +7,7 @@
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 [![Validate](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/validate.yml/badge.svg)](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/validate.yml)
 [![Lint & Tests](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/tests.yml/badge.svg)](https://github.com/rayman223/ha-maintenance-tracker/actions/workflows/tests.yml)
+[![Home Assistant compatibility](https://github.com/Rayman223/ha-maintenance-tracker/actions/workflows/compatibility.yml/badge.svg?branch=main)](https://github.com/Rayman223/ha-maintenance-tracker/actions/workflows/compatibility.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Track when your appliances need servicing — by **usage count**, **runtime hours**
@@ -16,7 +17,7 @@ problem.
 > Clean the washing machine drum every 30 cycles, descale it every 6 months,
 > replace the filter every 100 cycles. One appliance, three tasks, one card.
 
-> **Beta 0.1.0** · Use a fresh installation of Appliance Care for testing.
+> **Pre-release 0.2.0-beta.1** · Use a fresh installation of Appliance Care for testing.
 
 | Compact view | Dark theme |
 | --- | --- |
@@ -173,10 +174,12 @@ from 80% and critical when due. Compact and badge cards hide when empty.
 Tasks without a predictable date appear when the warning threshold is reached.
 Select a task name or tile icon for entity details. Confirm completion with the
 date, note, part and cost. Backdating changes the recorded date and uses current
-meter readings. A common cycle counter appears only for one device or an
+meter readings. An entry older than the latest recorded service only updates the journal, costs and intervention count. A common cycle counter appears only for one device or an
 explicitly configured counter.
 
 ## Backups and imports
+
+Configuration and portable backups remain at version 1. Internal storage version 3 separates histories from counters and reads versions 1 and 2. Validation precedes atomic replacement. Keep a backup before upgrading. An older installation cannot read version 3 directly.
 
 Administrators can export a JSON backup from the manager. To restore it, choose
 **Import**, preview the file and select the appliances to create. Existing names
@@ -272,6 +275,8 @@ actions:
       message: "{{ trigger.event.data.appliance }} needs servicing: {{ trigger.event.data.task }}"
 ```
 
+Usage forecasts require seven days of observations. The latest week has double weight in the last 30 observed days, including idle days. Two cycles per day for the latest week after 23 idle days gives 0.76 instead of 0.47 cycles per day. Constant use is unaffected. Calendar deadlines and actual service thresholds remain unchanged.
+
 ## How the counters work
 
 Counters are stored **once per appliance**, as lifetime totals. Each task
@@ -286,7 +291,13 @@ resumed when it comes back — or closed at the last accounted instant if the
 appliance finished in the meantime. Downtime itself is never credited as
 runtime, since there is no way to know whether the appliance kept running.
 
+## Diagnostics
+
+Under **Settings → Devices & services → Appliance Care**, open an entry menu and download diagnostics. The integration reports versions, detection mode, source availability, timer status and aggregate counts. It excludes names, identifiers, notes, readings, costs, recipients and action tokens. Review the complete file before sharing.
+
 ## Contributing
+
+See the [Home Assistant compatibility checks](CONTRIBUTING.md#home-assistant-compatibility) for the release matrix and upgrade tests.
 
 Use Python 3.14 for the development checks, as in the GitHub Actions workflow.
 
@@ -317,3 +328,7 @@ python scripts/build_brand_assets.py
 [MIT](LICENSE)
 
 [HACS release checklist](docs/HACS.md) · [Implementation plan](docs/plan/appliance-care.md)
+
+## Built-in cycle counter
+
+Select **Cycle counter** and a cumulative numeric sensor. The first valid reading sets the reference. The card displays the machine total (`counter_reading`), while the integration accumulates increases in its own cycle sensor. Each task tracks its own `cycles_since_service`. Manual cycle changes are disabled. Runtime cannot be inferred. If the total decreases (`counter_reset`), counting pauses. To resynchronize, save manual mode in the options, then select the counter again. This preserves existing progress.

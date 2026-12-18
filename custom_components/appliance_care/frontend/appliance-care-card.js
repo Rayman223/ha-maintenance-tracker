@@ -9,7 +9,7 @@
 
 const CARD_TAG = "appliance-care-card";
 const EDITOR_TAG = "appliance-care-card-editor";
-const VERSION = "0.1.0";
+const VERSION = "0.2.0-beta.1";
 
 const PLATFORM = "appliance_care";
 const TASK_KEY = "task_status";
@@ -99,10 +99,19 @@ function registerCards() {
         Object.hasOwn(this._strings, key) ? this._strings[key] : key
       ).replace(/{(\w+)}/g, (_, k) => vars[k] ?? "");
     }
+    formats = new Map();
+    formatter(kind, locale, options) {
+      const key = JSON.stringify([kind, locale, options]);
+      if (!this.formats.has(key)) {
+        if (this.formats.size >= 32) this.formats.clear();
+        this.formats.set(key, new Intl[kind](locale, options));
+      }
+      return this.formats.get(key);
+    }
     unit(value, kind, precision = 1) {
       const scale = 10 ** precision;
       const n = Math.round(Math.abs(value) * scale) / scale;
-      const suffix = new Intl.PluralRules(this.locale).select(n);
+      const suffix = this.formatter("PluralRules", this.locale).select(n);
       const key = kind + "_" + suffix;
       return this.t(this._strings[key] ? key : kind + "_other", {
         n: n.toLocaleString(this.locale),
@@ -244,7 +253,7 @@ function registerCards() {
         .slice(0, Math.max(1, Math.min(8, c.count)));
     }
     daysTo(value) {
-      const date = new Intl.DateTimeFormat("sv-SE", {
+      const date = this.formatter("DateTimeFormat", "sv-SE", {
         timeZone: this._hass?.config?.time_zone,
         year: "numeric",
         month: "2-digit",
@@ -488,7 +497,7 @@ function registerCards() {
         : "";
     }
     dateInput() {
-      return new Intl.DateTimeFormat("sv-SE", {
+      return this.formatter("DateTimeFormat", "sv-SE", {
         timeZone: this._hass.config.time_zone,
         year: "numeric",
         month: "2-digit",
@@ -582,6 +591,9 @@ function registerCards() {
           (key === "states" && mode !== "state");
         field.parentElement.hidden = field.disabled;
       }
+      form.elements.source.pattern = mode === "counter" ? "sensor[.][a-z0-9_]+" : ".+";
+      for (const opt of form.querySelectorAll("#entities option"))
+        opt.disabled = mode === "counter" && !opt.value.startsWith("sensor.");
       this.suggest(el, form);
     }
     readTask(set) {
@@ -642,7 +654,7 @@ function registerCards() {
    <fieldset data-appliance>
    ${this.devicePicker()}
    ${this.field("appliance", "", "text", "required maxlength=150", "empty_name")}
-   <label>${this.t("detection")}<select name="detection">${["none", "threshold", "state"].map((m) => option(m, this.t(m === "none" ? "manual" : m))).join("")}</select></label>
+   <label>${this.t("detection")}<select name="detection">${["none", "threshold", "state", "counter"].map((m) => option(m, this.t(m === "none" ? "manual" : m))).join("")}</select></label>
    ${this.field("source", "", "text", "list=entities required")}
    <datalist id="entities">${Object.keys(this._hass.states)
      .filter((k) => /^(sensor|binary_sensor|switch)\./.test(k))
@@ -747,7 +759,9 @@ function registerCards() {
 
       this._hass = hass;
       this.localize(hass);
-      if (this.registry !== hass.entities || !this.ids) {
+      if (old?.entities !== hass.entities || old?.devices !== hass.devices) this.catalog = [];
+      const rebuild = this.registry !== hass.entities || !this.ids;
+      if (rebuild) {
         this.registry = hass.entities;
         this.ids = registryIds(hass, TASK_KEY);
         this.counters = registryIds(hass, COUNTER_KEY);
@@ -767,6 +781,24 @@ function registerCards() {
         ].every((id) => old.states[id] === hass.states[id])
       )
         return;
+      if (!rebuild && old && old.entities === hass.entities && old.devices === hass.devices &&
+          old.user === hass.user && old.config === hass.config &&
+          this.shadowRoot?.querySelector("[data-rows]") && this.patchList()) {
+        const tasks = this.tasks();
+        const heading = this.shadowRoot.querySelector("header h2");
+        heading.textContent = this._config.title ?? (this.deviceName(this._deviceId(tasks)) || this.t("tasks"));
+        const template = document.createElement("template");
+        template.innerHTML = this.controls(tasks);
+        for (const selector of [".summary", ".priorities", "[data-filter=device]", "[data-filter=category]"]) {
+          const next = template.content.querySelector(selector);
+          const prior = this.shadowRoot.querySelector(selector);
+          if (prior && next && prior.outerHTML !== next.outerHTML) prior.replaceWith(next);
+        }
+        const footer = this.shadowRoot.querySelector("footer");
+        if (footer) footer.outerHTML = this.footer(tasks);
+        else this.shadowRoot.querySelector(".stack > .actions:last-child")?.insertAdjacentHTML("beforebegin", this.footer(tasks));
+        return;
+      }
       if (!this.panel) this._render();
     }
     _deviceId(tasks) {
@@ -796,7 +828,7 @@ function registerCards() {
     tasks() {
       const h = this._hass;
       const ids = this._config.entities?.length
-        ? this._config.entities
+        ? unique(this._config.entities)
         : this.ids.length
           ? this.ids
           : this.related.length
@@ -857,14 +889,14 @@ function registerCards() {
     }
     date(value) {
       if (!value) return this.t("never");
-      return new Intl.DateTimeFormat(this.locale, {
+      return this.formatter("DateTimeFormat", this.locale, {
         dateStyle: "medium",
         timeZone: this._hass.config.time_zone,
       }).format(new Date(value));
     }
     money(value, currency = this._hass.config.currency) {
       return /^[a-z]{3}$/i.test(currency || "")
-        ? new Intl.NumberFormat(this.locale, {
+        ? this.formatter("NumberFormat", this.locale, {
             style: "currency",
             currency,
           }).format(value)
@@ -940,6 +972,9 @@ function registerCards() {
           this.counters.find((id) => this._hass.entities[id]?.device_id === d));
       const counter = this._hass.states[c];
       if (!this._config.show_counter || isUnavailable(counter)) return "";
+      const a = counter.attributes;
+      if (a.counter_source)
+        return `<footer><small>${a.counter_reset ? this.t("counter_reset") : a.counter_reading == null ? this.t("unavailable") : this.unit(a.counter_reading, "cycle")}</small></footer>`;
       return `<footer><small>${this.unit(+counter.state, "cycle")} ${counter.attributes.cycle_in_progress ? this.t("running") : ""}</small>${button("cycle", this.t("add_cycle"), c)}</footer>`;
     }
     navigation() {
@@ -980,12 +1015,12 @@ function registerCards() {
       const month = new Date(this.dateInput());
       month.setUTCDate(1);
       month.setUTCMonth(month.getUTCMonth() + this.month);
-      const fmt = new Intl.DateTimeFormat(this.locale, {
+      const fmt = this.formatter("DateTimeFormat", this.locale, {
         month: "long",
         year: "numeric",
         timeZone: "UTC",
       });
-      const local = new Intl.DateTimeFormat(this.locale, {
+      const local = this.formatter("DateTimeFormat", this.locale, {
         month: "long",
         year: "numeric",
         timeZone: this._hass.config.time_zone,
@@ -1011,8 +1046,10 @@ function registerCards() {
           .join("")
       );
     }
-    async details() {
-      const list = await this.refreshCatalog();
+    async details(reload = false) {
+      const list = reload || !this.catalog.length
+        ? await this.refreshCatalog()
+        : this.catalog.filter(a => !this._config.device || this._config.device === a.device);
       const entry = list.find((a) => a.id === this.appliance) || list[0];
       if (!entry) return;
       this.appliance = entry.id;
@@ -1081,11 +1118,38 @@ function registerCards() {
       this.visibleCount = rows.length;
       return (
         this.controls(tasks) +
-        (rows.map((t) => this.row(t)).join("") ||
-          `<p class="muted">${this.t("empty")}</p>`) +
+        '<div data-rows>' + (rows.length ? '' : this.t('empty')) + '</div>' +
         this.footer(tasks) +
         `<div class="actions">${this.menu()}</div>`
       );
+    }
+    patchList() {
+      const root = this.shadowRoot;
+      const list = root?.querySelector("[data-rows]");
+      if (!list || this.mode !== "manager" || this.tab !== "tasks" || this.panel)
+        return false;
+      const tasks = this.tasks();
+      const rows = this.selected(tasks);
+      this.visibleCount = rows.length;
+      const old = new Map([...list.children].map(el => [el.dataset.id, el]));
+      const keep = new Set(rows.map(t => t.entity_id));
+      for (const [id, el] of old) if (!keep.has(id)) el.remove();
+      for (const [i,t] of rows.entries()) {
+        const html = this.row(t);
+        let el = old.get(t.entity_id);
+        if (!el || el.rendered !== html) {
+          const template = document.createElement("template");
+          template.innerHTML = html;
+          el?.remove();
+          el = template.content.firstElementChild;
+          el.dataset.id = t.entity_id;
+          el.rendered = html;
+        }
+        if (list.children[i] !== el)
+          list.insertBefore(el, list.children[i] || null);
+      }
+      if (!rows.length) list.innerHTML = `<p class="muted">${this.t("empty")}</p>`;
+      return true;
     }
     _render() {
       if (!this._hass || !this._strings.tasks) return;
@@ -1119,6 +1183,7 @@ function registerCards() {
         this.hidden = !visible.length && !this.preview;
         root.innerHTML = `<style>${css}</style><ha-card><div role="status" class="message">${esc(this.message)}</div><div class="${this.mode === "badge" ? "line" : "tiles"}">${visible.map((t) => this.mini(t)).join("") || this.t("empty")}</div></ha-card>`;
       }
+      this.patchList();
       this.bindFields();
     }
     onInput(el) {
@@ -1126,11 +1191,7 @@ function registerCards() {
       if (draft) draft.dataset.modified = "1";
       if (el.dataset.filter === "search") {
         this.filters.search = el.value;
-        const pos = el.selectionStart;
-        this._render();
-        const input = this.shadowRoot.querySelector("[data-filter=search]");
-        input.focus();
-        input.setSelectionRange(pos, pos);
+        this.patchList();
       }
       if (el.dataset.view === "query") {
         this.query = el.value;
@@ -1215,7 +1276,7 @@ function registerCards() {
           this.tab = id;
           this.offset = 0;
           this.result = null;
-          if (["statistics", "journal"].includes(id)) return this.details();
+          if (["statistics", "journal"].includes(id)) return this.details(true);
           break;
         case "period":
           this.period = +id;
