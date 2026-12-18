@@ -227,6 +227,10 @@ add_runtime:
     entity: *id001
 snooze:
   fields:
+    until:
+      required: false
+      selector:
+        datetime: {}
     task:
       required: false
       selector:

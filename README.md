@@ -210,7 +210,7 @@ Keep exported files private. Never upload full Home Assistant backups or
 | `appliance_care.set_cycles` | the appliance's *Cycles* sensor | Sets the counter to an absolute value. |
 | `appliance_care.add_runtime` | runtime sensor | Adds or corrects `hours`. |
 | `appliance_care.mark_serviced` | task sensor or `task` reference | Records completion with optional `serviced_at`, `note`, `part` and `cost`. |
-| `appliance_care.snooze` | task sensor or `task` reference | Defers a reminder until tomorrow. |
+| `appliance_care.snooze` | task sensor or `task` reference | Accepts an optional future `until` datetime, defaulting to tomorrow at 09:00 local time. Set card option `snooze_hours: [1, 24, 72]` for custom durations. |
 | `appliance_care.create_task` | `entry_id` | Requires a name and a positive `limit_cycles`, `limit_hours` or `limit_days`. |
 | `appliance_care.update_task` | `task` | Changes selected fields while retaining history. |
 | `appliance_care.duplicate_task` | `task` and `name` | Starts a new history for the copy. |

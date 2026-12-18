@@ -449,7 +449,9 @@ def register(hass):
             raise Unauthorized
         for entry, task, _ in resolved:
             if call.service == "snooze":
-                await entry.runtime_data.async_snooze(task.subentry_id)
+                await entry.runtime_data.async_snooze(
+                    task.subentry_id, call.data.get("until")
+                )
             else:
                 await entry.runtime_data.async_mark_serviced(
                     task.subentry_id,
@@ -464,7 +466,12 @@ def register(hass):
         vol.Exclusive("task", "target"): str,
         vol.Exclusive("entity_id", "target"): cv.entity_ids,
     }
-    hass.services.async_register(DOMAIN, "snooze", perform, vol.Schema(target))
+    hass.services.async_register(
+        DOMAIN,
+        "snooze",
+        perform,
+        vol.Schema({**target, vol.Optional("until"): cv.datetime}),
+    )
     hass.services.async_register(
         DOMAIN,
         "mark_serviced",

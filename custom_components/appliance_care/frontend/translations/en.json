@@ -190,5 +190,7 @@
   "undo_warning": "Remove this service and its cost? The previous readings will apply again if this was the latest service.",
   "archives": "Archives",
   "archive": "Archive",
-  "reactivate": "Reactivate"
+  "reactivate": "Reactivate",
+  "postpone": "Postpone",
+  "until": "Or choose a local date and time"
 }

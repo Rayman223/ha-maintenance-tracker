@@ -376,12 +376,16 @@
       }
     },
     "snooze": {
-      "name": "Me le rappeler demain",
-      "description": "Me le rappeler demain.",
+      "name": "Reporter le rappel",
+      "description": "Par défaut, demain à 9 h.",
       "fields": {
         "task": {
           "name": "Identifiant de l’entretien",
           "description": "Identifiant de l’entretien."
+        },
+        "until": {
+          "name": "Jusqu’au",
+          "description": "Date et heure futures du rappel."
         }
       }
     }
@@ -398,6 +402,9 @@
     },
     "read_only_counter": {
       "message": "Ce compteur suit le capteur de l’appareil."
+    },
+    "invalid_snooze": {
+      "message": "Choisissez une date et une heure futures valides."
     }
   }
 }

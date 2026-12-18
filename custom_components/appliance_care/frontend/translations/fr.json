@@ -190,5 +190,7 @@
   "undo_warning": "Retirer cette intervention et son coût ? Pour la plus récente, les relevés précédents redeviendront actifs.",
   "archives": "Archives",
   "archive": "Archiver",
-  "reactivate": "Réactiver"
+  "reactivate": "Réactiver",
+  "postpone": "Reporter",
+  "until": "Ou choisir une date et une heure locales"
 }

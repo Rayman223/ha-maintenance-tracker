@@ -582,6 +582,31 @@ async def test_reload_credits_partial_minute(
     assert detecting_entry.runtime_data.data.appliance.runtime == 35
 
 
+async def test_snooze_until(hass, manual_entry, setup_integration):
+    """Persist a custom time and keep it when a past date is rejected."""
+    from homeassistant.exceptions import ServiceValidationError
+    from homeassistant.util import dt as dt_util
+
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    await c.async_add_cycles(30)
+    key = _only_task(manual_entry)
+    until = dt_util.utcnow() + timedelta(hours=2)
+    await hass.services.async_call(
+        "appliance_care",
+        "snooze",
+        {"task": key, "until": until.isoformat()},
+        blocking=True,
+    )
+    await hass.config_entries.async_reload(manual_entry.entry_id)
+    c = manual_entry.runtime_data
+    with pytest.raises(ServiceValidationError):
+        await c.async_snooze(key, dt_util.utcnow() - timedelta(hours=1))
+    assert c.data.tasks[key].snooze_until == until
+    await c.async_mark_serviced(key)
+    assert c.data.tasks[key].snooze_until is None
+
+
 async def test_snooze_before_due(hass, manual_entry, setup_integration, freezer):
     """Manual snooze survives disabled prealerts and crossing the limit."""
     await setup_integration(manual_entry)

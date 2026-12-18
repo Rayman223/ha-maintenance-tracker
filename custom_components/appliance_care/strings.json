@@ -376,12 +376,16 @@
       }
     },
     "snooze": {
-      "name": "Remind me tomorrow",
-      "description": "Remind me tomorrow.",
+      "name": "Postpone reminder",
+      "description": "Defaults to tomorrow at 09:00.",
       "fields": {
         "task": {
           "name": "Task reference",
           "description": "Task reference."
+        },
+        "until": {
+          "name": "Until",
+          "description": "Future reminder date and time."
         }
       }
     }
@@ -398,6 +402,9 @@
     },
     "read_only_counter": {
       "message": "This counter follows the appliance sensor."
+    },
+    "invalid_snooze": {
+      "message": "Choose a valid future reminder time."
     }
   }
 }

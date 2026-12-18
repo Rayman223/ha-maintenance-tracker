@@ -71,6 +71,24 @@ test("locally filters user text without treating it as markup", () => {
   assert.ok(card.row(task).includes("&lt;img&gt;"));
   assert.equal(card.hint(task), "Encore 2 jours");
 });
+test("snooze falls back for non-list settings and filters custom durations", async () => {
+  const card = new Card();
+  card._render = () => {};
+  const defaults = ["", "1", "24", "72", "168"];
+  for (const [setting, expected] of [
+    [24, defaults],
+    ["24", defaults],
+    [{ hours: 24 }, defaults],
+    [undefined, defaults],
+    [[2, 0, "4", 1.5, 8760, 8761], ["", "2", "8760"]],
+    [[], [""]],
+  ]) {
+    card.setConfig({ snooze_hours: setting });
+    await card.taskAction("later", "sensor.filter");
+    const options = card.panel().matchAll(/<option value="([^"]*)"/g);
+    assert.deepEqual(Array.from(options, (match) => match[1]), expected);
+  }
+});
 test("compact tiles escape names and preserve the chosen item count", () => {
   const c = new Card();
   c.setConfig({ mode: "compact", count: 1 });

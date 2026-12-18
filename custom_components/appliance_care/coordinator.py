@@ -520,13 +520,21 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         task.snooze_until = None
         self._async_dismiss_notification(key)
 
-    async def async_snooze(self, key):
-        """Postpone only the reminder until tomorrow morning."""
+    async def async_snooze(self, key, until: datetime | None = None):
+        """Postpone the reminder in local time, defaulting to tomorrow at nine."""
+        if until is None:
+            tomorrow = dt_util.now().date() + timedelta(days=1)
+            until = dt_util.start_of_local_day(tomorrow).replace(hour=9)
+        target = dt_util.as_utc(until)
+        if target <= dt_util.utcnow() or (
+            until.tzinfo is None
+            and dt_util.as_local(target).replace(tzinfo=None) != until
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="invalid_snooze"
+            )
         self.clear_alert(key)
-        tomorrow = dt_util.now().date() + timedelta(days=1)
-        self._state.tasks[key].snooze_until = dt_util.as_utc(
-            dt_util.start_of_local_day(tomorrow).replace(hour=9)
-        )
+        self._state.tasks[key].snooze_until = target
         await self._async_commit()
 
     async def _mobile_action(self, event):

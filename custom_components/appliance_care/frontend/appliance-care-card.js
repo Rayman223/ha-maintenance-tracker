@@ -376,8 +376,19 @@ function registerCards() {
     }
     async taskAction(action, id) {
       if (action === "later") {
-        await this._hass.callService(PLATFORM, "snooze", {}, { entity_id: id });
-        return this.close(true);
+        const hours = Array.isArray(this._config.snooze_hours)
+          ? this._config.snooze_hours
+          : [1, 24, 72, 168];
+        this.panel = () => `<form data-kind="postpone" data-id="${esc(id)}">
+          <h3>${this.t("postpone")}</h3>
+          <select name="duration" aria-label="${this.t("postpone")}">
+            ${option("",this.t("later"))}
+            ${hours.filter(n => Number.isInteger(n) && n > 0 && n <= 8760).map(n =>
+              option(n,this.unit(n,"hour"))).join("")}
+          </select>
+          ${this.field("until","","datetime-local")}
+          ${this.submitButtons()}</form>`;
+        return this._render();
       }
       const list = await this.refreshCatalog();
       if (action === "settings") {
@@ -431,7 +442,12 @@ function registerCards() {
         this.offset = 0;
         return this.details();
       }
-      if (kind === "settings") {
+      if (kind === "postpone") {
+        const payload = {};
+        if (d.get("until")) payload.until = d.get("until").replace("T", " ") + ":00";
+        else if (d.get("duration")) payload.until = new Date(Date.now() + Number(d.get("duration")) * 3600000).toISOString();
+        await this._hass.callService(PLATFORM,"snooze",payload,{entity_id:id});
+      } else if (kind === "settings") {
         await this.rpc("settings", {
           entry_id: id,
           all: d.has("every_device"),
@@ -1096,7 +1112,7 @@ function registerCards() {
         (this.device(t) ? button("appliance_view", this.t("appliance_view"), this.device(t)) : "") +
         button("done", this.t("done"), id) +
         (["due_soon", "overdue"].includes(t.state)
-          ? button("later", this.t("later"), id)
+          ? button("later", this.t("postpone"), id)
           : "") +
         (this.admin ? button("options", this.t("tools"), id) : "")
       );
