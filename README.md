@@ -39,7 +39,9 @@ problem.
 - **Service log and statistics** with notes, parts, meter readings, costs by category and daily totals over 7, 30 or 365 days. Costs are aggregated in the current Home Assistant currency.
 - **Calendar** with one event per predictable task. An ≈ marks a projection based on up to 30 days of usage, available after seven days of observation.
 - **Reminders** with optional pre-alerts, a local delivery hour, persistent notifications and Companion App actions. Snoozing defers the reminder until 09:00 the following day.
-- **Backups** with JSON preview, selective restore by appliance and a CSV service log. Existing appliance names are skipped. Keep exported files private.
+- **Backups** with JSON preview, selective restore by appliance and a CSV service log. Existing appliance names are skipped. Automatic backups are opt-in. Keep 1–30 private local snapshots of loaded appliances every 1, 7 or 30 days. The scheduler checks every 15 minutes. Download a snapshot and restore through Import. Keep separate off-device backups.
+
+Keep exported files private.
 - **A bundled Lovelace card**, registered automatically — no Lovelace resource
   to add by hand.
 

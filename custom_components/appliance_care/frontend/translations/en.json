@@ -203,5 +203,9 @@
   "source_timeout": "Source warning delay in minutes (0 disables)",
   "monthly": "All devices by month",
   "yearly": "All devices by year",
-  "partial": "Incomplete tracking"
+  "partial": "Incomplete tracking",
+  "backups": "Automatic backups",
+  "backup_failed": "Backup failed. Check storage and logs.",
+  "off": "Off",
+  "keep": "Backups to keep"
 }

@@ -58,6 +58,8 @@ Les identifiants des tâches sont conservés lorsqu’ils sont disponibles. En c
 
 Vous pouvez aussi importer le registre JSON de Maintenance Tracker de thanhn062. La liste `trackers`, à la racine ou sous `data`, doit contenir `title`, `lifespan_days` et `last_done` pour chaque tâche. La carte reprend aussi la catégorie, l’icône et les notes. Ces tâches calendaires rejoignent le groupe **Général** sans compteur d’usage. Si le groupe existe déjà, même sous un autre nom, ou si un appareil porte ce nom, l’aperçu signale un doublon et l’import est ignoré.
 
+Les sauvegardes automatiques sont désactivées par défaut. Choisissez un intervalle de 1, 7 ou 30 jours et gardez de 1 à 30 copies locales dans le stockage privé de Home Assistant. Le premier passage a lieu sous 15 minutes. Seuls les appareils chargés sont inclus. Téléchargez une copie puis utilisez **Importer** pour la restaurer. Conservez une copie externe en cas de panne du disque.
+
 Gardez les exports privés. Ne chargez jamais une sauvegarde complète de Home Assistant ou le fichier `core.config_entries` dans la carte.
 
 ## Diagnostic

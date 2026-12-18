@@ -20,7 +20,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
-from . import reminders, transfer
+from . import backups, reminders, transfer
 from .const import CONF_DETECTION_MODE, DETECTION_MODE_NONE, DOMAIN, GENERAL_GROUP_ID
 
 
@@ -281,6 +281,16 @@ async def manage(hass, action, data):
 
 async def query(hass, op, data):
     """Serve the admin dashboard."""
+    if op == "backups":
+        manager = hass.data[backups.KEY]
+        if "id" in data:
+            return await manager.read(data["id"])
+        if "days" in data:
+            await manager.configure(
+                vol.In([0, 1, 7, 30])(data["days"]),
+                vol.All(int, vol.Range(min=1, max=30))(data["keep"]),
+            )
+        return manager.status
     if op == "comparisons":
         period = vol.In(["monthly", "yearly"])(data["period"])
         return [e.runtime_data.comparisons(period == "yearly") for e in entries(hass)]
