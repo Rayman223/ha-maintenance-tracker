@@ -187,5 +187,8 @@
   "denied": "Check your permissions for this action.",
   "offline": "Reconnect to Home Assistant and try again.",
   "undo_record": "Undo service",
-  "undo_warning": "Remove this service and its cost? The previous readings will apply again if this was the latest service."
+  "undo_warning": "Remove this service and its cost? The previous readings will apply again if this was the latest service.",
+  "archives": "Archives",
+  "archive": "Archive",
+  "reactivate": "Reactivate"
 }

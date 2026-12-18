@@ -35,6 +35,7 @@ Choisissez plusieurs **Entretiens suggérés** ou saisissez un nom. Pour nettoye
 - Cliquez sur un état ou une priorité pour filtrer la liste. Cliquez à nouveau pour retirer le filtre. Vous pouvez aussi rechercher un nom, une instruction ou une catégorie.
 - **Sélectionner des entretiens** permet de confirmer plusieurs interventions ou de reporter les rappels actifs. Le bilan détaille chaque résultat.
 - **Effectué** permet de confirmer la date, de saisir une note, une pièce et un coût. Les compteurs de l’appareil restent inchangés. Pour une intervention antidatée, les relevés utilisés sont ceux du jour de saisie. Une intervention antérieure au dernier entretien enregistré complète uniquement le journal, les coûts et le nombre d’interventions.
+- **Archives** masque un appareil ou un entretien et suspend ses rappels. Le suivi des compteurs continue et le journal reste disponible. Réactivez les éléments dans ce même menu.
 - **Autres actions** permet de modifier, dupliquer ou supprimer une tâche. La suppression efface également son historique. Exportez d’abord une sauvegarde si vous souhaitez le conserver.
 - **Fiche appareil** regroupe les compteurs et les échéances. Les administrateurs voient les cinq dernières interventions et leurs coûts.
 - **Notifications** permet de choisir les préalertes, l’heure locale, les notifications persistantes et les téléphones. Le report décale le rappel au lendemain à 9 h.

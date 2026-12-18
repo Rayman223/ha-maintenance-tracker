@@ -187,5 +187,8 @@
   "denied": "Vérifiez vos droits pour cette action.",
   "offline": "Reconnectez-vous à Home Assistant puis réessayez.",
   "undo_record": "Annuler l’intervention",
-  "undo_warning": "Retirer cette intervention et son coût ? Pour la plus récente, les relevés précédents redeviendront actifs."
+  "undo_warning": "Retirer cette intervention et son coût ? Pour la plus récente, les relevés précédents redeviendront actifs.",
+  "archives": "Archives",
+  "archive": "Archiver",
+  "reactivate": "Réactiver"
 }

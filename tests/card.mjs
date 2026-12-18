@@ -412,3 +412,12 @@ test("actionable errors preserve the form and focus the missing field",async()=>
   await c.run(async()=>{});
   assert.equal(status.textContent,"");
 });
+
+test("new tasks cannot target archived appliances", () => {
+  const c = new Card();
+  c.catalog = [{id:"old",name:"Washer",archived:true,can_link_general:true},
+    {id:"group",name:"Retired",archived:true,general:true}];
+  const html = c.groupOptions(c.catalog);
+  assert.doesNotMatch(html, /Washer|Retired|value="general"/);
+  assert.match(html, /value="new"/);
+});

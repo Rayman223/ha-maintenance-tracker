@@ -50,6 +50,7 @@ def _dump_dt(value: datetime | None) -> str | None:
 class ApplianceState:
     """Persisted lifetime counters and in-flight cycle bookkeeping."""
 
+    archived: bool = False
     counter_source: str | None = None
     counter_reading: int | None = None
     counter_reset: bool = False
@@ -74,6 +75,7 @@ class ApplianceState:
     def from_dict(cls, data: dict[str, Any]) -> Self:
         """Restore from storage."""
         return cls(
+            archived=bool(data.get("archived", False)),
             counter_source=data.get("counter_source"),
             counter_reading=data.get("counter_reading"),
             counter_reset=data.get("counter_reset", False),
@@ -90,6 +92,7 @@ class ApplianceState:
     def as_dict(self) -> dict[str, Any]:
         """Serialise for storage."""
         return {
+            "archived": self.archived,
             "counter_source": self.counter_source,
             "counter_reading": self.counter_reading,
             "counter_reset": self.counter_reset,
@@ -107,6 +110,7 @@ class ApplianceState:
 class TaskState:
     """Persisted per-task bookkeeping, keyed by subentry id."""
 
+    archived: bool = False
     baseline_cycles: int = 0
     baseline_runtime: float = 0.0
     last_service: datetime | None = None
@@ -126,6 +130,7 @@ class TaskState:
     def from_dict(cls, data: dict[str, Any]) -> Self:
         """Restore from storage."""
         return cls(
+            archived=bool(data.get("archived", False)),
             baseline_cycles=int(data.get("baseline_cycles", 0)),
             baseline_runtime=float(data.get("baseline_runtime", 0.0)),
             last_service=_parse_dt(data.get("last_service")),
@@ -147,6 +152,7 @@ class TaskState:
     def as_dict(self, *, include_history: bool = True) -> dict[str, Any]:
         """Serialise for storage or portable backups."""
         return {
+            "archived": self.archived,
             "baseline_cycles": self.baseline_cycles,
             "baseline_runtime": self.baseline_runtime,
             "last_service": _dump_dt(self.last_service),

@@ -339,7 +339,7 @@ function registerCards() {
           const state = this._hass.states[key];
           const selected = this.batchSelection.get(key);
           let outcome = "unavailable";
-          if (selected && !isUnavailable(state) && this.isTask(state) &&
+          if (selected && !isUnavailable(state) && this.isTask(state) && !state.attributes.archived &&
               selected.uid === state.attributes.task_uid &&
               selected.ref === state.attributes.task_ref && selected.device === this.device(state) &&
               (id !== "snooze" || ["due_soon","overdue"].includes(state.state))) {
@@ -687,8 +687,8 @@ function registerCards() {
     }
     groupOptions(list) {
       const group = this.catalog.find((a) => a.general);
-      const devices = list.filter((a) => !a.general);
-      const candidates = this.catalog.filter((a) => a.can_link_general);
+      const devices = list.filter((a) => !a.general && !a.archived);
+      const candidates = this.catalog.filter((a) => a.can_link_general && !a.archived);
       const label = group
         ? group.name === this.t("general")
           ? this.t("general")
@@ -704,7 +704,7 @@ function registerCards() {
           : "";
       return `<label>${this.t("new_hint")}<select name="entry">
         ${devices.map((a) => option(a.id, a.name)).join("")}
-        ${option(group?.id || "general", label)}
+        ${group?.archived ? "" : option(group?.id || "general", label)}
         ${option("new", this.t("new_device"))}
       </select></label>${choose}`;
     }
@@ -906,7 +906,7 @@ function registerCards() {
         .filter(
           (t) =>
             t &&
-            this.isTask(t) &&
+            this.isTask(t) && !t.attributes.archived &&
             (!this._config.device || this.device(t) === this._config.device),
         )
         .sort(
@@ -1257,7 +1257,7 @@ function registerCards() {
     }
     menu() {
       return this.admin
-        ? ["settings", "download", "csv", "import"]
+        ? ["settings", "archives", "download", "csv", "import"]
             .map((k) => button(k, this.t(k)))
             .join("")
         : "";
@@ -1505,6 +1505,23 @@ function registerCards() {
           return this.close(true);
         case "done":
           return this.serviceDialog(id);
+        case "archives": {
+          if (id) {
+            const [entry_id,key,archived] = JSON.parse(id);
+            await this.rpc("archive",{entry_id,key,archived});
+          }
+          const entries = await this.refreshCatalog();
+          const toggle = (a, t) => {
+            const archived = t ? t.archived : a.archived;
+            return button("archives",this.t(archived ? "reactivate" : "archive"),
+              JSON.stringify([a.id,t?.key ?? null,!archived]));
+          };
+          this.panel = () => `<h3>${this.t("archives")}</h3>` + entries.map(a =>
+            `<header><b>${esc(a.name)}</b>${toggle(a)}</header>` +
+            a.tasks.map(t => `<div class="line">${esc(t.config.name)} ${toggle(a,t)}</div>`).join("")
+          ).join("") + button("cancel",this.t("back"));
+          return this._render();
+        }
         case "download":
         case "csv": {
           const data = await this.rpc("export");

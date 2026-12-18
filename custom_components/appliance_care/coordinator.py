@@ -53,6 +53,7 @@ from .const import (
     RUNTIME_TICK_SECONDS,
     SECONDS_PER_HOUR,
     STATUS_DUE_SOON,
+    STATUS_OK,
     STATUS_OVERDUE,
     STORAGE_VERSION,
     SUBENTRY_TYPE_TASK,
@@ -394,6 +395,9 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             else:
                 current[key] = compute_progress(appliance, task, limits, now)
         self._state.progress = current
+        for key, p in self._state.progress.items():
+            if self.archived(key):
+                self._state.progress[key] = replace(p, status=STATUS_OK)
         changed = self._async_handle_due_tasks()
         for key, progress in self._state.progress.items():
             changed |= await reminders.deliver(
@@ -477,6 +481,17 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             self._read_counter(self.hass.states.get(self.source_entity_id))
         await self._async_save(immediate=True)
         await self.async_refresh()
+
+    def archived(self, key):
+        """Return effective visibility, preserving individual archive flags."""
+        return self._state.appliance.archived or self._state.tasks[key].archived
+
+    async def async_archive(self, key, archived):
+        """Keep all meter references and service records intact."""
+        target = self._state.appliance if key is None else self._state.tasks[key]
+        target.archived = archived
+        self._calendar_refresh = None
+        await self._async_commit()
 
     async def async_settings(self, options):
         """Apply and persist notification preferences."""
@@ -665,8 +680,10 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
     ) -> None:
         """Record a task as serviced: rebase its counters and clear the alert."""
         task = self._state.tasks.get(subentry_id)
-        if task is None:
-            return
+        if task is None or self.archived(subentry_id):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="invalid_task"
+            )
 
         when = dt_util.as_utc(serviced_at) if serviced_at else dt_util.utcnow()
         if when > dt_util.utcnow() or not 0 <= cost <= 1e9:

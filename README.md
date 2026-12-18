@@ -114,6 +114,8 @@ For a washing machine, for example:
 Use the row menu to edit, duplicate or delete a task. Deletion also removes
 its history. Download a JSON backup first if you need to keep those records.
 
+Use **Archives** to hide an appliance or task and suspend reminders. Counters continue and history stays available. Reactivate from the same menu.
+
 ## Entities
 
 For an appliance named *Washing machine* with a task named *Clean the drum*:
