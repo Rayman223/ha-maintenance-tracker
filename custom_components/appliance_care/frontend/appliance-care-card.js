@@ -990,10 +990,46 @@ function registerCards() {
   ${a.instructions ? `<p>${esc(a.instructions)}</p>` : ""}
   <div class="actions">${this.actions(t)}</div></article>`;
     }
+    async applianceView(id) {
+      const tasks = this.tasks().filter(t => this.device(t) === id);
+      if (!id || !tasks.length) return;
+      const find = key => Object.values(this._hass.entities || {}).find(e =>
+        e.platform === PLATFORM && e.device_id === id && e.translation_key === key);
+      const state = key => this._hass.states[find(key)?.entity_id];
+      const counter = state("cycles"), runtime = state("runtime");
+      const a = counter?.attributes || {};
+      const values = [];
+      if (!isUnavailable(counter) && (!a.counter_source || a.counter_reading != null))
+        values.push(this.unit(+(a.counter_reading ?? counter.state), "cycle"));
+      if (!isUnavailable(runtime)) values.push(this.unit(+runtime.state, "hour"));
+      if (a.counter_source) values.push(a.counter_reset ? this.t("counter_reset") : a.counter_reading == null ? this.t("unavailable") : a.counter_source);
+      else if (a.detection_mode === "none") values.push(this.t("manual"));
+      else {
+        const running = state("cycle_running");
+        const active = !isUnavailable(running) ? running.state === "on" :
+          a.detection_mode && !isUnavailable(counter) ? a.cycle_in_progress : null;
+        values.push(this.t(active == null ? "unavailable" : active ? "running" : "idle"));
+      }
+      let history = [];
+      if (this.admin) {
+        const entry = (await this.refreshCatalog()).find(e => e.device === id);
+        if (entry) history = (await this.rpc("journal", {entry_id:entry.id})).rows.slice(0,5);
+      }
+      this.panel = () => `<h3>${esc(this.deviceName(id))}</h3>
+        <p>${esc(values.join(" · "))}</p>
+        ${tasks.map(t => `<article><b>${esc(t.attributes.task || t.entity_id)}</b>
+          ${esc(this.hint(t))} ${t.attributes.next_due ?
+            (t.attributes.estimated ? this.t("estimated")+" · " : "") + this.date(t.attributes.next_due) : ""}</article>`).join("")}
+        ${this.admin ? `<h3>${this.t("journal")}</h3>` +
+          (history.map(r => `<p>${esc(r.task)} · ${this.date(r.date)} · ${esc(this.money(r.cost,r.currency))}</p>`).join("") || this.t("empty")) : ""}
+        ${button("cancel",this.t("back"))}`;
+      this._render();
+    }
     actions(t) {
       if (isUnavailable(t)) return "";
       const id = t.entity_id;
       return (
+        (this.device(t) ? button("appliance_view", this.t("appliance_view"), this.device(t)) : "") +
         button("done", this.t("done"), id) +
         (["due_soon", "overdue"].includes(t.state)
           ? button("later", this.t("later"), id)
@@ -1312,6 +1348,8 @@ function registerCards() {
     }
     async act(action, id) {
       switch (action) {
+        case "appliance_view":
+          return this.applianceView(id);
         case "info":
           this.dispatchEvent(
             new CustomEvent("hass-more-info", {

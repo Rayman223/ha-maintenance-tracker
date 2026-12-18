@@ -175,5 +175,7 @@
   "area": "Area",
   "ungrouped": "Unassigned",
   "reset_filters": "Clear filters",
-  "preference_id": "Card preference ID"
+  "preference_id": "Card preference ID",
+  "appliance_view": "Appliance details",
+  "idle": "Idle"
 }

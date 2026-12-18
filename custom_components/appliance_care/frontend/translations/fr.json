@@ -175,5 +175,7 @@
   "area": "Pièce",
   "ungrouped": "Non classé",
   "reset_filters": "Réinitialiser les filtres",
-  "preference_id": "Identifiant des préférences de la carte"
+  "preference_id": "Identifiant des préférences de la carte",
+  "appliance_view": "Fiche appareil",
+  "idle": "Au repos"
 }
