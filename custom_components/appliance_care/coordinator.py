@@ -101,6 +101,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         )
         self.counter_available = False
         self._state = MaintenanceData()
+        self._journal_index = None
         self.reminders = dict(reminders.DEFAULTS)
         self.persistent_alerts: set[str] = set()
         self._rates: tuple[date, tuple[float, float]] | None = None
@@ -389,6 +390,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
 
     async def async_restore(self, appliance, tasks, options):
         """Apply a validated snapshot to a newly created entry only."""
+        self._journal_index = None
         self._rates = self._calendar_refresh = None
         self._state.appliance = appliance
         self.reminders.update(options)
@@ -597,6 +599,7 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 translation_domain=DOMAIN, translation_key="invalid_service"
             )
         progress = self.data.progress[subentry_id]
+        self._journal_index = None
         task.history.append(
             {
                 "date": when.isoformat(),
@@ -639,21 +642,41 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         self, query: str = "", offset: int = 0, limit: int = 30
     ) -> dict[str, Any]:
         """Filter before pagination, keeping the complete journal out of HA states."""
-        records = []
-        for key, task in self._state.tasks.items():
-            if key not in self.config_entry.subentries:
-                continue
-            for record in task.history:
-                row = {**record, "task": self.task_title(key), "subentry_id": key}
-                if (
-                    query.casefold()
+        if self._journal_index is None:
+            self._journal_index = sorted(
+                (
+                    (key, record)
+                    for key, task in self._state.tasks.items()
+                    for record in task.history
+                ),
+                key=lambda pair: pair[1]["date"],
+                reverse=True,
+            )
+        needle = query.casefold()
+        records = self._journal_index
+        if needle or self._state.tasks.keys() != self.config_entry.subentries.keys():
+            records = [
+                (key, row)
+                for key, row in records
+                if key in self.config_entry.subentries
+                and (
+                    not needle
+                    or needle
                     in " ".join(
-                        str(row.get(k) or "") for k in ("task", "note", "part", "date")
+                        [
+                            self.task_title(key),
+                            row.get("note") or "",
+                            row.get("part") or "",
+                            row["date"],
+                        ]
                     ).casefold()
-                ):
-                    records.append(row)
-        records.sort(key=lambda row: row["date"], reverse=True)
-        return {"total": len(records), "rows": records[offset : offset + limit]}
+                )
+            ]
+        rows = [
+            {**row, "task": self.task_title(key), "subentry_id": key}
+            for key, row in records[offset : offset + limit]
+        ]
+        return {"total": len(records), "rows": rows}
 
     async def _async_commit(self) -> None:
         """Persist and publish the new state to the entities."""

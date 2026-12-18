@@ -423,6 +423,21 @@ async def test_out_of_order(hass, manual_entry, setup_integration):
     assert sum(day["cost"] for day in c.statistics(40)) == 42
 
 
+async def test_pages_after_write(manual_entry, setup_integration, freezer):
+    """Equal dates have stable pages and new writes invalidate the index."""
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    key = _only_task(manual_entry)
+    for i in range(3):
+        await c.async_mark_serviced(key, note=str(i))
+    assert c.journal(offset=2)["rows"][0]["note"] == "2"
+    assert c.journal(offset=3)["rows"] == []
+    freezer.tick(timedelta(seconds=1))
+    await c.async_mark_serviced(key, note="Latest")
+    assert c.journal()["rows"][0]["note"] == "Latest"
+    assert c.journal("latest", offset=1) == {"total": 1, "rows": []}
+
+
 async def test_history_filters_and_reload(hass, manual_entry, setup_integration):
     """Keep parts, prices and previous notes after a reload."""
     await setup_integration(manual_entry)

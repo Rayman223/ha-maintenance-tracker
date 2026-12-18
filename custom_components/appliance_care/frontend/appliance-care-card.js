@@ -749,6 +749,7 @@ function registerCards() {
 
       this._hass = hass;
       this.localize(hass);
+      if (old?.entities !== hass.entities || old?.devices !== hass.devices) this.catalog = [];
       if (this.registry !== hass.entities || !this.ids) {
         this.registry = hass.entities;
         this.ids = registryIds(hass, TASK_KEY);
@@ -998,8 +999,10 @@ function registerCards() {
           .join("")
       );
     }
-    async details() {
-      const list = await this.refreshCatalog();
+    async details(reload = false) {
+      const list = reload || !this.catalog.length
+        ? await this.refreshCatalog()
+        : this.catalog.filter(a => !this._config.device || this._config.device === a.device);
       const entry = list.find((a) => a.id === this.appliance) || list[0];
       if (!entry) return;
       this.appliance = entry.id;
@@ -1202,7 +1205,7 @@ function registerCards() {
           this.tab = id;
           this.offset = 0;
           this.result = null;
-          if (["statistics", "journal"].includes(id)) return this.details();
+          if (["statistics", "journal"].includes(id)) return this.details(true);
           break;
         case "period":
           this.period = +id;
