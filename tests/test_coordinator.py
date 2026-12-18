@@ -769,11 +769,40 @@ async def test_inline_storage(hass, manual_entry, setup_integration, version):
     snapshot = await c._store.async_load()
     assert c._store.version > version
     assert snapshot["appliance"]["cycles"] == 9
-    assert (await c._journals[snapshot["journal_slot"]].async_load())[key] == [record]
+    migrated = {**record, "record_id": "legacy_0"}
+    assert (await c._journals[snapshot["journal_slot"]].async_load())[key] == [migrated]
     await hass.config_entries.async_reload(manual_entry.entry_id)
-    assert manual_entry.runtime_data.data.tasks[key].history == [record]
+    assert manual_entry.runtime_data.data.tasks[key].history == [migrated]
     if version == 1:
         await store.async_save(snapshot)
         from custom_components.appliance_care.storage import MaintenanceStore
 
         assert await MaintenanceStore(hass, 3, store.key).async_load() == snapshot
+
+
+async def test_backdated_active_reference(manual_entry, setup_integration):
+    """Deleting the active legacy reading restores the remaining meters."""
+    from homeassistant.util import dt as dt_util
+
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    key = _only_task(manual_entry)
+    await c.async_add_cycles(5)
+    await c.async_mark_serviced(key, note="recent")
+    await c.async_add_cycles(2)
+    await c.async_mark_serviced(
+        key, note="older", serviced_at=dt_util.utcnow() - timedelta(days=1)
+    )
+    task = c.data.tasks[key]
+    first, older = task.history
+    # Simulate the active reference persisted before backdating was fixed.
+    task.last_service = datetime.fromisoformat(older["date"])
+    task.last_note = older["note"]
+    task.baseline_cycles = older["cycles"]
+    assert c.journal()["total"] == 2
+    await c.async_correct_record(key, first["record_id"], {"cost": 3})
+    assert task.last_note == "older"
+    await c.async_correct_record(key, older["record_id"], None)
+    assert task.last_note == "recent"
+    assert c.journal()["total"] == 1
+    assert c.data.progress[key].cycles_since == 2

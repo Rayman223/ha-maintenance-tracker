@@ -8,6 +8,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from uuid import uuid4
 
 from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.components import persistent_notification
@@ -673,10 +674,18 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 translation_domain=DOMAIN, translation_key="invalid_service"
             )
         progress = self.data.progress[subentry_id]
+        if not task.history and not task.service_count and task.last_service:
+            task.original = {
+                "date": task.last_service.isoformat(),
+                "cycles": task.baseline_cycles,
+                "seconds": task.baseline_runtime,
+            }
         self._journal_dirty = True
         self._journal_index = None
         task.history.append(
             {
+                "record_id": uuid4().hex,
+                "seconds": self._state.appliance.runtime,
                 "date": when.isoformat(),
                 "note": note,
                 "part": part,
@@ -711,6 +720,67 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
                 "note": note,
             },
         )
+        await self._async_commit()
+
+    async def async_correct_record(self, key, record_id, changes):
+        """Edit or remove one record and restore the latest active baseline."""
+        task = self._state.tasks[key]
+        rows = list(task.history)
+        index = next(
+            (i for i, row in enumerate(rows) if row["record_id"] == record_id), None
+        )
+        if index is None:
+            raise ValueError("Unknown record")
+
+        def latest(items):
+            return max(
+                reversed(items),
+                key=lambda r: datetime.fromisoformat(r["date"]),
+                default=None,
+            )
+
+        # Legacy backdated entries could set a reference older than max(date).
+        active = next(
+            (
+                r
+                for r in reversed(rows)
+                if datetime.fromisoformat(r["date"]) == task.last_service
+            ),
+            None,
+        )
+        before = active or latest(rows)
+        edited = rows[index]
+        if changes is None:
+            rows.pop(index)
+        else:
+            rows[index] = {**rows[index], **changes}
+        if (changes is None and edited is before) or (
+            changes is not None and rows[index]["date"] != edited["date"]
+        ):
+            current = latest(rows)
+        else:
+            current = next(r for r in rows if r["record_id"] == before["record_id"])
+        if current is None and not task.original:
+            raise ValueError("No previous meter reference")
+        if current is None or (before["record_id"], before["date"]) != (
+            current["record_id"],
+            current["date"],
+        ):
+            ref = current or task.original
+            task.last_service = dt_util.as_utc(datetime.fromisoformat(ref["date"]))
+            task.baseline_cycles = ref["cycles"]
+            task.baseline_runtime = (
+                ref["seconds"] if "seconds" in ref else ref["hours"] * SECONDS_PER_HOUR
+            )
+            task.usage_due = None
+            task.notified = False
+            self.clear_alert(key)
+        task.last_note = current["note"] if current else None
+        self._journal_dirty = True
+        self._journal_index = None
+        task.history = rows
+        if changes is None:
+            task.service_count = max(0, task.service_count - 1)
         await self._async_commit()
 
     def journal(

@@ -34,6 +34,35 @@ async def test_create_and_use_task(hass, manual_entry, setup_integration):
         )
 
 
+async def test_correct_record(hass, manual_entry, setup_integration):
+    """Undo two same-day services without discarding subsequent usage."""
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    key = next(iter(manual_entry.subentries))
+    await c.async_add_cycles(10)
+    await c.async_mark_serviced(key, cost=20)
+    await c.async_add_cycles(2)
+    await c.async_mark_serviced(key)
+    await c.async_add_cycles(3)
+    a, b = c.data.tasks[key].history
+    data = {"entry_id": manual_entry.entry_id, "subentry_id": key}
+    await query(
+        hass,
+        "correct_record",
+        {**data, "record_id": a["record_id"], "changes": {"cost": 10}},
+    )
+    assert c.statistics(7)[-1]["cost"] == 10
+    assert c.data.progress[key].cycles_since == 3
+    await hass.config_entries.async_reload(manual_entry.entry_id)
+    for row, count in ((b, 5), (a, 15)):
+        await query(
+            hass,
+            "correct_record",
+            {**data, "record_id": row["record_id"], "remove": True},
+        )
+        assert manual_entry.runtime_data.data.progress[key].cycles_since == count
+
+
 async def test_bulk_create(hass, manual_entry, setup_integration):
     """Create two initial tasks with their device."""
     await setup_integration(manual_entry)
@@ -304,3 +333,21 @@ async def test_tracker_group_across_languages(hass, manual_entry, setup_integrat
     request.update(group="General", selected=["General"])
     assert (await query(hass, "preview", request))[0]["duplicate"]
     assert await query(hass, "restore", request) == 0
+
+
+async def test_invalid_undo_baseline(hass, manual_entry, setup_integration):
+    """Reject imported baselines that would corrupt counters on undo."""
+    import voluptuous as vol
+    from custom_components.appliance_care.transfer import parse_state
+
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    await c.async_mark_serviced(next(iter(manual_entry.subentries)))
+    item = (await query(hass, "export", {}))["appliances"][0]
+    original = item["tasks"][0]["state"]["original"]
+    original["cycles"] = 1.5
+    with pytest.raises(vol.Invalid):
+        parse_state(item)
+    original.update(cycles=1, date="2999-01-01T12:00:00+00:00")
+    with pytest.raises(vol.Invalid):
+        parse_state(item)

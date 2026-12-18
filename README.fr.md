@@ -39,6 +39,7 @@ Choisissez plusieurs **Entretiens suggérés** ou saisissez un nom. Pour nettoye
 - **Fiche appareil** regroupe les compteurs et les échéances. Les administrateurs voient les cinq dernières interventions et leurs coûts.
 - **Notifications** permet de choisir les préalertes, l’heure locale, les notifications persistantes et les téléphones. Le report décale le rappel au lendemain à 9 h.
 - **Calendrier** distingue les dates prévues des estimations. Les prévisions d’usage nécessitent au moins sept jours de suivi. Sur les trente derniers jours observés, les sept plus récents comptent double pour réagir à un changement de rythme. Deux cycles par jour durant la dernière semaine après 23 jours sans utilisation donnent 0,76 cycle par jour au lieu de 0,47. À rythme constant, la moyenne reste identique. Une entité calendrier est également disponible par appareil.
+- Les administrateurs peuvent modifier ou annuler une intervention depuis le journal. L’annulation du seul relevé ancien est bloquée si la référence initiale manque.
 - **Historique** permet de rechercher une intervention. **Statistiques** regroupe les cycles, les heures, les interventions et les dépenses sur 7, 30 ou 365 jours. Seuls les montants dans la devise actuelle de Home Assistant sont additionnés.
 
 ## Sauvegardes et imports

@@ -112,6 +112,7 @@ class TaskState:
     last_service: datetime | None = None
     service_count: int = 0
     last_note: str | None = None
+    original: dict[str, Any] | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
     usage_due: datetime | None = None
     sent_targets: set[str] = field(default_factory=set)
@@ -130,7 +131,11 @@ class TaskState:
             last_service=_parse_dt(data.get("last_service")),
             service_count=int(data.get("service_count", 0)),
             last_note=data.get("last_note"),
-            history=list(data.get("history", [])),
+            original=data.get("original"),
+            history=[
+                {"record_id": f"legacy_{i}", **row}
+                for i, row in enumerate(data.get("history", []))
+            ],
             usage_due=_parse_dt(data.get("usage_due")),
             sent_targets=set(data.get("sent_targets", [])),
             alert=data.get("alert", "overdue" if data.get("notified") else ""),
@@ -147,6 +152,7 @@ class TaskState:
             "last_service": _dump_dt(self.last_service),
             "service_count": self.service_count,
             "last_note": self.last_note,
+            "original": self.original,
             **({"history": list(self.history)} if include_history else {}),
             "usage_due": _dump_dt(self.usage_due),
             "sent_targets": sorted(self.sent_targets),

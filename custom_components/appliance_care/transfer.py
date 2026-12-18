@@ -4,6 +4,7 @@ from datetime import date, datetime
 from math import isfinite
 
 import voluptuous as vol
+from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
 from .const import EXPORT_VERSION, GENERAL_GROUP_ID
@@ -93,18 +94,30 @@ def positive(number):
 
 def timestamp(value):
     """Normalize imported timestamps for local calendar calculations."""
-    return dt_util.as_utc(datetime.fromisoformat(value)).isoformat()
+    when = dt_util.as_utc(datetime.fromisoformat(value))
+    if when > dt_util.utcnow():
+        raise ValueError("Future service date")
+    return when.isoformat()
+
+
+def cycle_reading(value):
+    """Only whole readings can become the reference after an undo."""
+    if type(value) is not int or value < 0:
+        raise ValueError("Invalid cycle reading")
+    return value
 
 
 RECORD = vol.Schema(
     {
+        vol.Optional("record_id"): cv.slug,
+        vol.Optional("seconds"): positive,
         "date": timestamp,
         "cost": positive,
         "currency": str,
         "note": vol.Any(None, str),
         "part": vol.Any(None, str),
         "hours": positive,
-        "cycles": positive,
+        "cycles": cycle_reading,
         "overdue": bool,
     },
     required=True,
@@ -155,5 +168,12 @@ def parse_state(item):
         if saved.last_service is None or saved.last_service > dt_util.utcnow():
             raise ValueError
         saved.history = [RECORD(row) for row in saved.history]
+        if len({r["record_id"] for r in saved.history}) != len(saved.history):
+            raise ValueError("Duplicate record")
+        if saved.original is not None:
+            saved.original = vol.Schema(
+                {"cycles": cycle_reading, "seconds": positive, "date": timestamp},
+                required=True,
+            )(saved.original)
         tasks.append(saved)
     return state, tasks

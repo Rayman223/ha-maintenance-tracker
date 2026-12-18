@@ -421,6 +421,16 @@ function registerCards() {
       const kind = form.dataset.kind,
         id = form.dataset.id,
         d = new FormData(form);
+      if (kind === "record") {
+        const {row, date, remove} = this.pendingRecord;
+        const changes = Object.fromEntries(d);
+        if (changes.date === date) delete changes.date;
+        await this.rpc("correct_record",{entry_id:this.appliance,
+          subentry_id:row.subentry_id,record_id:row.record_id,remove,changes});
+        this.panel = this.pendingRecord = null;
+        this.offset = 0;
+        return this.details();
+      }
       if (kind === "settings") {
         await this.rpc("settings", {
           entry_id: id,
@@ -801,6 +811,7 @@ function registerCards() {
           (old.user?.is_admin && !hass.user?.is_admin))
       ) {
         this.panel = null;
+        this.pendingRecord = null;
         this.catalog = [];
         this.result =
           this.documentData =
@@ -1189,6 +1200,18 @@ function registerCards() {
       });
       this._render();
     }
+    editRecord(index, remove) {
+      const row = this.result.rows[index];
+      const date = new Intl.DateTimeFormat("sv-SE", {timeZone:this._hass.config.time_zone})
+        .format(new Date(row.date));
+      this.pendingRecord = {row, date, remove};
+      this.panel = () => `<form data-kind="record"><h3>${esc(row.task)}</h3>
+        ${remove ? this.t("undo_warning") : this.field("date",date,"date",`required max="${this.dateInput()}"`) +
+          this.field("note",row.note) + this.field("part",row.part) +
+          this.field("cost",row.cost,"number","min=0 step=0.01 required")}
+        ${this.submitButtons()}</form>`;
+      this._render();
+    }
     detailsView() {
       const r = this.result;
       if (!r) return this.t("empty");
@@ -1202,8 +1225,8 @@ function registerCards() {
           `<div class="line"><input class="grow" data-view="query" type="search" value="${esc(this.query)}" placeholder="${this.t("search")}">${button("refresh", this.t("search"))}</div>` +
           r.rows
             .map(
-              (v) =>
-                `<article><header><b>${esc(v.task)}</b>${this.money(v.cost, v.currency)}</header><small>${this.date(v.date)} · ${this.unit(v.cycles, "cycle")} · ${this.unit(v.hours, "hour")}</small>${esc([v.part, v.note].filter(Boolean).join(" · "))}</article>`,
+              (v,i) =>
+                `<article><header><b>${esc(v.task)}</b>${this.money(v.cost, v.currency)}</header><small>${this.date(v.date)} · ${this.unit(v.cycles, "cycle")} · ${this.unit(v.hours, "hour")}</small>${esc([v.part, v.note].filter(Boolean).join(" · "))}<div class="actions">${button("edit_record",this.t("edit"),i)}${button("undo_record",this.t("undo_record"),i)}</div></article>`,
             )
             .join("") +
           `<footer>${this.offset ? button("page", this.t("back"), "-30") : ""}${r.total}${this.offset + 30 < r.total ? button("page", this.t("next"), "30") : ""}</footer>`
@@ -1454,6 +1477,9 @@ function registerCards() {
         case "period":
           this.period = +id;
           return this.details();
+        case "undo_record":
+        case "edit_record":
+          return this.editRecord(+id,action === "undo_record");
         case "refresh":
           this.offset = 0;
           return this.details();
