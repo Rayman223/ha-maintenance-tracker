@@ -9,7 +9,7 @@
 
 const CARD_TAG = "appliance-care-card";
 const EDITOR_TAG = "appliance-care-card-editor";
-const VERSION = "0.1.0";
+const VERSION = "0.2.0-beta.1";
 
 const PLATFORM = "appliance_care";
 const TASK_KEY = "task_status";
@@ -45,70 +45,17 @@ const sniffedTaskIds = (hass) =>
     )
     .map((state) => state.entity_id);
 
-const languages = new Map();
-function dictionary(language) {
-  if (!languages.has(language)) {
-    const url =
-      "/appliance_care/translations/" +
-      encodeURIComponent(language) +
-      ".json?v=" +
-      VERSION;
-    languages.set(
-      language,
-      fetch(url)
-        .then((response) => {
-          if (response.ok) return response.json();
-          if (language === "en") throw Error("Missing English dictionary");
-          return {};
-        })
-        .catch((error) => {
-          languages.delete(language);
-          if (language === "en") throw error;
-          return {};
-        }),
-    );
-  }
-  return languages.get(language);
-}
+// Keep all module URLs tied to the integration release.
+const [{ localization }, { api }, { forms }, { views }, { createEditor }] =
+  await Promise.all(
+    ["localization", "api", "forms", "views", "editor"].map(
+      (name) => import(`./modules/${name}.js?v=${VERSION}`),
+    ),
+  );
+
 // Home Assistant may replace the native registry while booting. Define the
 // classes only after its root has registered with the final registry.
 function registerCards() {
-  class Localized extends HTMLElement {
-    _strings = {};
-    async localize(hass) {
-      const locale = hass.selectedLanguage || hass.language || "en";
-      if (this.locale === locale) return;
-      this.locale = locale;
-      const base = locale.toLowerCase().split("-")[0];
-      try {
-        const [english, translated] = await Promise.all([
-          dictionary("en"),
-          dictionary(base),
-        ]);
-        if (this.locale !== locale) return;
-        this._strings = { ...english, ...translated };
-      } catch {
-        languages.clear();
-        this.locale = null;
-        return;
-      }
-      this._render();
-    }
-    t(key, vars = {}) {
-      return (
-        Object.hasOwn(this._strings, key) ? this._strings[key] : key
-      ).replace(/{(\w+)}/g, (_, k) => vars[k] ?? "");
-    }
-    unit(value, kind) {
-      const n = Math.round(Math.abs(value) * 10) / 10;
-      const suffix = new Intl.PluralRules(this.locale).select(n);
-      const key = kind + "_" + suffix;
-      return this.t(this._strings[key] ? key : kind + "_other", {
-        n: n.toLocaleString(this.locale),
-      });
-    }
-  }
-
   const esc = (value) =>
     String(value ?? "")
       .replaceAll("&", "&amp;")
@@ -205,499 +152,20 @@ function registerCards() {
     tile_background: true,
     circular: true,
   };
-  class ApplianceCard extends Localized {
-    priority(t) {
-      if (isUnavailable(t)) return "unavailable";
-      const p = t.attributes.progress || 0;
-      return t.state === "overdue"
-        ? "critical"
-        : p >= 80
-          ? "high"
-          : p >= 60
-            ? "medium"
-            : "low";
-    }
-    tone(t) {
-      return (
-        {
-          low: "var(--success-color,#168456)",
-          medium: "#aa8200",
-          high: "#ce6600",
-          critical: "var(--error-color,#c34234)",
-        }[this.priority(t)] || "var(--sub)"
-      );
-    }
-    visible(tasks) {
-      const c = this._config;
-      return tasks
-        .filter((t) => {
-          if (isUnavailable(t)) return true;
-          const due = t.attributes.next_due;
-          if (t.state === "overdue") {
-            if (!due || c.after == null || c.after === "") return true;
-            return this.daysTo(due) >= -Number(c.after);
-          }
-          if (c.only_due) return false;
-          return due ? this.daysTo(due) <= c.before : t.state === "due_soon";
-        })
-        .slice(0, Math.max(1, Math.min(8, c.count)));
-    }
-    daysTo(value) {
-      const date = new Intl.DateTimeFormat("sv-SE", {
-        timeZone: this._hass?.config?.time_zone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      });
-      return (
-        (Date.parse(date.format(new Date(value))) -
-          Date.parse(date.format(new Date()))) /
-        86400000
-      );
-    }
-    get mode() {
-      return this._config.mode || "manager";
-    }
-    dial(t) {
-      const n = Math.max(0, Math.min(100, Number(t.attributes.progress) || 0));
-      return `<span class="dial" style="--pct:${n}%;--face:${this._config.dial_background ? "var(--soft)" : "var(--paper)"}" role="img" aria-label="${n}%"><span>${icon(t.attributes.task_icon || "mdi:wrench")}</span></span>`;
-    }
-    mini(t) {
-      const c = this._config,
-        a = t.attributes,
-        id = t.entity_id,
-        badge = this.mode === "badge";
-      const n = Math.round(a.progress || 0);
-      const usage = ["cycles", "hours", "days"]
-        .filter((k) => a[k + "_limit"])
-        .map(
-          (k) =>
-            this.unit(a[k + "_since_service"] || 0, k.slice(0, -1)) +
-            " / " +
-            a[k + "_limit"],
-        )
-        .join(" · ");
-      const label = a.task || a.friendly_name || id;
-      const title = esc(label + " · " + this.hint(t));
-      const symbol =
-        c.circular && c.show_progress
-          ? this.dial(t)
-          : icon(a.task_icon || "mdi:wrench");
-      const controls = isUnavailable(t)
-        ? ""
-        : button(
-            "done",
-            icon("mdi:check") +
-              `<span class="sr">${this.t("done")} ${esc(label)}</span>`,
-            id,
-            "plain",
-          );
-      return `<div class="tile ${badge ? "badge" : ""}" style="--tone:${this.tone(t)};background:${c.tile_background ? "var(--soft)" : "transparent"}">
-   <button class="plain" type="button" title="${title}" aria-label="${title}" data-action="info" data-id="${esc(id)}">${symbol}</button>
-   ${c.show_progress ? `<b style="color:var(--tone)">${isUnavailable(t) ? this.t("unavailable") : n + "%"}</b>` : ""}
-   ${!c.circular && c.show_progress ? `<div class="meter"><i style="width:${n}%"></i></div>` : ""}
-   ${!badge && c.show_name ? `<strong>${esc(label)}</strong>` : ""}
-   ${!badge && c.show_age ? `<small>${esc(usage)}</small>` : ""}
-   ${!badge && c.show_summary ? `<small>${esc(this.hint(t))}</small>` : ""}
-   ${!badge && c.show_notes ? `<small>${esc(a.instructions)}</small>` : ""}
-   ${!badge && c.show_urgency ? `<span class="pill">${this.t(this.priority(t))}</span>` : ""}${controls}</div>`;
-    }
-    serviceDialog(id) {
-      const task = this._hass.states[id];
-      this.panel =
-        () => `<form data-kind="done" data-id="${esc(id)}"><h3>${esc(task.attributes.task)}</h3>
-   <small>${this.t("ref")} · ${esc(task.attributes.task_ref)}</small>
-   ${this.field("date", this.dateInput(), "date", `required max="${this.dateInput()}"`)}
-   ${this.field("note")}${this.field("part")}${this.field("cost", "", "number", "min=0 max=1000000 step=0.01")}
-   <footer>${button("cancel", this.t("cancel"))}<button class="primary">${this.t("confirm")}</button></footer></form>`;
-      this._render();
-    }
-    async taskAction(action, id) {
-      if (action === "later") {
-        await this._hass.callService(PLATFORM, "snooze", {}, { entity_id: id });
-        return this.close(true);
-      }
-      const list = await this.refreshCatalog();
-      if (action === "settings") {
-        this.settingsEntry = list.find((e) => e.id === id) || list[0];
-        if (!this.settingsEntry) throw Error();
-        this.panel = () => this.settingsPanel(list);
-      } else {
-        const t = list.flatMap((a) => a.tasks).find((t) => t.sensor === id);
-        if (!t) throw Error();
-        const ref = esc(t.ref),
-          name = esc(t.config.name);
-        if (action === "options") {
-          this.panel = () =>
-            `<h3>${name}</h3><small>${this.t("ref")} · ${ref}</small>${["edit", "duplicate", "delete"].map((k) => button(k, this.t(k), id)).join("")}${button("cancel", this.t("cancel"))}`;
-        } else {
-          this.panel =
-            () => `<form data-kind="${action}" data-id="${ref}"><h3>${name}</h3>
-       ${action === "edit" ? this.taskFields(t.config, true) : action === "duplicate" ? this.field("name", t.config.name + " · " + this.t("copy"), "text", "required") : this.t("remove_warning")}
-       <footer>${button("cancel", this.t("cancel"))}<button class="primary">${this.t(action)}</button></footer></form>`;
-        }
-      }
-      this._render();
-    }
-    settingsPanel(list) {
-      const a = this.settingsEntry,
-        s = a.settings;
-      const targets = unique([
-        ...Object.keys(this._hass.services.notify || {}).filter(
-          (n) => n === "notify" || n.startsWith("mobile_app_"),
-        ),
-        ...s.targets,
-      ]);
-      return `<form data-kind="settings" data-id="${esc(a.id)}"><h3>${this.t("notifications")}</h3>
-  <select name="settingsDevice">${list.map((e) => option(e.id, e.name, a.id)).join("")}</select>
-  ${this.checkbox("enabled", s.enabled, "notify")}${this.checkbox("persistent", s.persistent)}${this.checkbox("prealert", s.prealert)}
-  <label>${this.t("hour")}<select name="hour">${option("", this.t("instant"))}${Array.from({ length: 24 }, (_, i) => option(i, String(i).padStart(2, "0") + ":00", s.hour)).join("")}</select></label>
-  <fieldset><legend>${this.t("targets")}</legend>${targets.map((k) => `<label><input type="checkbox" name="targets" value="${esc(k)}" ${s.targets.includes(k) ? "checked" : ""}>${esc(k)}</label>`).join("")}</fieldset>
-  ${this.checkbox("every_device", false)}${this.submitButtons()}</form>`;
-    }
-    async taskSubmit(form) {
-      const kind = form.dataset.kind,
-        id = form.dataset.id,
-        d = new FormData(form);
-      if (kind === "settings") {
-        await this.rpc("settings", {
-          entry_id: id,
-          all: d.has("every_device"),
-          settings: {
-            enabled: d.has("enabled"),
-            persistent: d.has("persistent"),
-            prealert: d.has("prealert"),
-            hour: d.get("hour") === "" ? null : +d.get("hour"),
-            targets: d.getAll("targets"),
-          },
-        });
-      } else if (kind === "done") {
-        const payload = {
-          note: d.get("note"),
-          part: d.get("part"),
-          cost: Number(d.get("cost")),
-        };
-        if (d.get("date") !== this.dateInput())
-          payload.serviced_at = d.get("date") + " 00:00:00";
-        await this._hass.callService(PLATFORM, "mark_serviced", payload, {
-          entity_id: id,
-        });
-      } else {
-        const payload =
-          kind === "edit"
-            ? this.readTask(form)
-            : kind === "duplicate"
-              ? { name: d.get("name") }
-              : {};
-        await this._hass.callService(
-          PLATFORM,
-          kind === "edit" ? "update_task" : kind + "_task",
-          { task: id, ...payload },
-        );
-      }
-      this.close(true);
-    }
-    devicePicker() {
-      const devices = Object.entries(this._hass.devices || {}).filter(
-        ([, d]) => d.name || d.name_by_user,
-      );
-      return `<label>${this.t("device_source")}<select name="existing">${option("", this.t("custom"))}${devices.map(([key]) => option(key, this.deviceName(key))).join("")}</select></label>`;
-    }
-    suggest(el, form) {
-      if (el.name === "existing" && el.value) {
-        const f = form.elements;
-        f.appliance.value = this.deviceName(el.value);
-        const sources = Object.values(this._hass.entities || {}).filter(
-          (e) => e.device_id === el.value && this._hass.states[e.entity_id],
-        );
-        const power = sources.find(
-          (e) =>
-            e.entity_id.startsWith("sensor.") &&
-            this._hass.states[e.entity_id].attributes.device_class === "power",
-        );
-        const binary = sources.find((e) =>
-          /^(binary_sensor|switch)\./.test(e.entity_id),
-        );
-        f.detection.value = power ? "threshold" : binary ? "state" : "none";
-        f.source.value = (power || binary)?.entity_id || "";
-        this.changedField(f.detection);
-      }
-      if (el.name !== "preset") return;
-      const container = form.querySelector("[data-fields]");
-      if (el.checked) {
-        const draft = container.querySelector("[data-task]:not([data-preset])");
-        if (draft && !draft.dataset.modified) draft.remove();
-        const data = this.presets.find((x) => x.key === el.value);
-        container.insertAdjacentHTML("beforeend", this.taskFields(data));
-        container.lastElementChild.dataset.preset = el.value;
-      } else {
-        container.querySelector(`[data-preset="${el.value}"]`)?.remove();
-        if (!container.children.length) container.innerHTML = this.taskFields();
-      }
-      this.bindFields();
-    }
-    templates() {
-      this.presets = [
-        ["washer", "drum", "cycles", 30, "washing-machine"],
-        ["washer", "drain", "cycles", 100, "filter"],
-        ["washer", "scale", "days", 180, "water"],
-        ["dryer", "lint", "cycles", 1, "tumble-dryer"],
-        ["dryer", "condenser", "cycles", 30, "tumble-dryer"],
-        ["kitchen", "coffee", "days", 90, "coffee-maker"],
-        ["kitchen", "oven", "days", 30, "stove"],
-        ["kitchen", "fridge", "days", 30, "fridge"],
-        ["kitchen", "dishwasher", "cycles", 30, "dishwasher"],
-        ["cleaning", "brush", "hours", 20, "robot-vacuum"],
-        ["cleaning", "vacuum", "days", 90, "vacuum"],
-        ["climate", "air", "days", 90, "air-filter"],
-        ["climate", "vent", "days", 60, "fan"],
-        ["garden", "mower", "hours", 25, "robot-mower"],
-        ["garden", "pool", "days", 7, "pool"],
-        ["garden", "irrigation", "days", 30, "sprinkler"],
-        ["office", "pc", "days", 180, "desktop-tower"],
-        ["auto", "tires", "days", 30, "car-tire-alert"],
-        ["auto", "vehicle", "days", 365, "car-wrench"],
-        ["house", "linen", "days", 14, "bed"],
-        ["house", "water", "days", 90, "water"],
-      ].map(([category, key, type, n, symbol]) => ({
-        key,
-        category: this.t(category),
-        name: this.t(key),
-        icon: "mdi:" + symbol,
-        ["limit_" + type]: n,
-      }));
-      return `<details><summary>${this.t("templates")}</summary><small>${this.t("template_help")}</small>${unique(
-        this.presets.map((t) => t.category),
-      )
-        .map(
-          (c) =>
-            `<h3>${esc(c)}</h3>${this.presets
-              .filter((t) => t.category === c)
-              .map(
-                (t) =>
-                  `<label><input type="checkbox" name="preset" value="${t.key}"> ${icon(t.icon)} ${esc(t.name)}</label>`,
-              )
-              .join("")}`,
-        )
-        .join("")}</details>`;
-    }
-    headerAction() {
-      return this.admin
-        ? button("add", icon("mdi:plus") + " " + this.t("add"), "", "primary")
-        : "";
-    }
-    dateInput() {
-      return new Intl.DateTimeFormat("sv-SE", {
-        timeZone: this._hass.config.time_zone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).format(new Date());
-    }
-    field(key, value = "", type = "text", attrs = "", label = key) {
-      return `<label>${this.t(label)}<input name="${key}" type="${type}" value="${esc(value)}" ${attrs}></label>`;
-    }
-    checkbox(key, checked, label = key) {
-      return `<label><input type="checkbox" name="${key}" ${checked ? "checked" : ""}> ${this.t(label)}</label>`;
-    }
-    submitButtons() {
-      return `<footer>${button("cancel", this.t("cancel"))}<button class="primary" type="submit">${this.t("save")}</button></footer>`;
-    }
-    taskFields(data = {}, edit = false) {
-      return `<fieldset data-task><legend>${this.t("tasks")}</legend>
-  <div class="line"><ha-icon data-symbol icon="${esc(data.icon || "mdi:wrench")}"></ha-icon><strong data-preview>${esc(data.name)}</strong></div>
-  ${this.field("name", data.name, "text", "required maxlength=150")}
-  <div class="grid">${this.field("category", data.category)}<label>${this.t("icon")}
-  <input name="icon" value="${esc(data.icon || "mdi:wrench")}" pattern="mdi:[a-z0-9]+(-[a-z0-9]+)*" required>
-  <ha-icon-picker></ha-icon-picker></label></div>
-  <small>${this.t("limits")}</small><div class="grid">
-  ${["cycles", "hours", "days"].map((k) => this.field("limit_" + k, data["limit_" + k] || "", "number", `min="${k === "hours" ? 0.01 : 1}" step="${k === "hours" ? 0.01 : 1}" max="1000000"`)).join("")}
-  </div><small data-runtime hidden>${this.t("limit_warning")}</small>
-  ${edit ? "" : this.field("initial_date", data.initial_date || this.dateInput(), "date", `max="${this.dateInput()}"`, "last")}
-  <label>${this.t("instructions")}<textarea name="instructions">${esc(data.instructions)}</textarea></label>
-  <details><summary>${this.t("advanced")}</summary><div class="stack">
-  ${this.checkbox("notify", data.notify !== false)}
-  <label>${this.t("warn_mode")}<select name="warn_mode">${option("ratio", this.t("by_ratio"))}${option("days", this.t("by_days"), data.warn_days == null ? "" : "days")}</select></label>
-  ${this.field("warn_ratio", data.warn_ratio ?? 90, "number", "min=50 max=100 required")}
-  ${this.field("warn_days", data.warn_days ?? 2, "number", "min=0 max=1000000")}
-  </div></details></fieldset>`;
-    }
-    bindFields() {
-      for (const picker of this.shadowRoot.querySelectorAll("ha-icon-picker")) {
-        if (picker.dataset.bound) continue;
-        picker.dataset.bound = "1";
-        const input = picker.previousElementSibling;
-        picker.hass = this._hass;
-        picker.value = input.value;
-        if (customElements.get("ha-icon-picker")) input.hidden = true;
-        picker.addEventListener("value-changed", (e) => {
-          input.value = e.detail.value || "mdi:wrench";
-          this.onInput(input);
-        });
-      }
-      for (const set of this.shadowRoot.querySelectorAll("[data-task]"))
-        this.taskPreview(set.querySelector("input"));
-      const select = this.shadowRoot.querySelector("[name=entry]");
-      if (select) this.changedField(select);
-    }
-    taskPreview(el) {
-      const set = el.closest("[data-task]");
-      if (!set) return;
-      const get = (k) => set.querySelector(`[name="${k}"]`);
-      set
-        .querySelector("[data-symbol]")
-        .setAttribute("icon", get("icon").value);
-      const summary = ["cycle", "hour", "day"].flatMap((k) =>
-        get("limit_" + k + "s").value
-          ? [this.unit(+get("limit_" + k + "s").value, k)]
-          : [],
-      );
-      set.querySelector("[data-preview]").textContent = [
-        get("name").value,
-        ...summary,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      set.querySelector("[data-runtime]").hidden = !get("limit_hours").value;
-      get("warn_days").parentNode.hidden = get("warn_mode").value !== "days";
-    }
-    changedField(el) {
-      const form = el.closest("form");
-      if (!form?.elements.entry) return;
-      const fresh = form.elements.entry.value === "new";
-      const link = form.elements.general_target;
-      if (link) {
-        link.disabled = form.elements.entry.value !== "general";
-        link.parentElement.hidden = link.disabled;
-      }
-      form.querySelector("[data-appliance]").hidden = !fresh;
-      form.querySelector("[data-appliance]").disabled = !fresh;
-      const mode = form.elements.detection.value;
-      for (const key of ["source", "power", "states"]) {
-        const field = form.elements[key];
-        field.disabled =
-          mode === "none" ||
-          (key === "power" && mode !== "threshold") ||
-          (key === "states" && mode !== "state");
-        field.parentElement.hidden = field.disabled;
-      }
-      this.suggest(el, form);
-    }
-    readTask(set) {
-      const get = (k) => set.querySelector(`[name="${k}"]`);
-      const data = {};
-      for (const k of ["name", "instructions", "category", "icon"])
-        data[k] = get(k).value.trim();
-      for (const k of [
-        "limit_cycles",
-        "limit_hours",
-        "limit_days",
-        "warn_ratio",
-      ])
-        data[k] = Number(get(k).value);
-      data.notify = get("notify").checked;
-      data.warn_days =
-        get("warn_mode").value === "days"
-          ? Number(get("warn_days").value)
-          : null;
-      if (get("initial_date")?.value)
-        data.initial_date = get("initial_date").value;
-      if (
-        !data.name ||
-        !(data.limit_cycles || data.limit_hours || data.limit_days)
-      )
-        throw Object.assign(Error(), { code: "invalid_data" });
-      return data;
-    }
-    groupOptions(list) {
-      const group = this.catalog.find((a) => a.general);
-      const devices = list.filter((a) => !a.general);
-      const candidates = this.catalog.filter((a) => a.can_link_general);
-      const label = group
-        ? group.name === this.t("general")
-          ? this.t("general")
-          : this.t("general_group", { name: group.name })
-        : this.t("general_setup");
-      const choose =
-        !group && candidates.length
-          ? `<label hidden>${this.t("general_target")}<select name="general_target" required disabled>
-            ${option("", this.t("general_choose"))}
-            ${option("new", this.t("general_new"))}
-            ${candidates.map((a) => option(a.id, a.name)).join("")}
-          </select></label>`
-          : "";
-      return `<label>${this.t("new_hint")}<select name="entry">
-        ${devices.map((a) => option(a.id, a.name)).join("")}
-        ${option(group?.id || "general", label)}
-        ${option("new", this.t("new_device"))}
-      </select></label>${choose}`;
-    }
-    async extra(action, id) {
-      if (action !== "add") return this.taskAction(action, id);
-      const list = await this.refreshCatalog();
-      this.panel = () => `<form data-kind="create">
-   <h3>${this.t("add")}</h3>
-   ${this.groupOptions(list)}
-   <fieldset data-appliance>
-   ${this.devicePicker()}
-   ${this.field("appliance", "", "text", "required maxlength=150", "empty_name")}
-   <label>${this.t("detection")}<select name="detection">${["none", "threshold", "state"].map((m) => option(m, this.t(m === "none" ? "manual" : m))).join("")}</select></label>
-   ${this.field("source", "", "text", "list=entities required")}
-   <datalist id="entities">${Object.keys(this._hass.states)
-     .filter((k) => /^(sensor|binary_sensor|switch)\./.test(k))
-     .map((k) => option(k, k))
-     .join("")}</datalist>
-   ${this.field("power", 10, "number", "min=0 step=any required")}
-   ${this.field("states", "on", "text", "required")}
-   </fieldset>
-   ${this.templates()}
-   <div data-fields class="stack">${this.taskFields()}</div>
-   ${this.submitButtons()}</form>`;
-      this._render();
-    }
-    async submit(form) {
-      if (form.dataset.kind !== "create") return this.taskSubmit(form);
-      const tasks = [...form.querySelectorAll("[data-task]")].map((s) =>
-        this.readTask(s),
-      );
-      const fields = form.elements;
-      const entry = fields.entry.value;
-      if (entry === "general") {
-        const target = fields.general_target?.value ?? "new";
-        if (!target) throw Error();
-        if (target === "new")
-          await this.rpc("create", {
-            general: true,
-            config: { name: this.t("general") },
-            tasks,
-          });
-        else
-          await this.rpc("batch", { entry_id: target, general: true, tasks });
-      } else if (entry === "new") {
-        const config = {
-          name: fields.appliance.value.trim(),
-          detection_mode: fields.detection.value,
-        };
-        if (config.detection_mode !== "none")
-          config.source_entity = fields.source.value.trim();
-        if (config.detection_mode === "threshold")
-          config.power_threshold = +fields.power.value;
-        if (config.detection_mode === "state")
-          config.active_states = fields.states.value
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean);
-        await this.rpc("create", { config, tasks });
-      } else if (tasks.length === 1)
-        await this._hass.callService(PLATFORM, "create_task", {
-          entry_id: entry,
-          ...tasks[0],
-        });
-      else await this.rpc("batch", { entry_id: entry, tasks });
-      this.filters = {};
-      this.tab = "tasks";
-      this.close(true);
-    }
+  const Localized = localization(VERSION);
+  const helpers = {
+    esc,
+    icon,
+    button,
+    option,
+    unique,
+    PLATFORM,
+    isUnavailable,
+    STATUS_ORDER,
+  };
+  const Editor = createEditor(Localized, defaults, PLATFORM);
+  const CardViews = views(forms(api(Localized), helpers), helpers);
+  class ApplianceCard extends CardViews {
     static getConfigElement() {
       return document.createElement(EDITOR_TAG);
     }
@@ -718,6 +186,7 @@ function registerCards() {
       if (config.entities && !Array.isArray(config.entities))
         throw new TypeError("entities");
       this._config = { ...defaults, ...config };
+      this.preferenceKey = null;
       this.registry = null;
       this.filters = {};
       this.panel = null;
@@ -734,6 +203,8 @@ function registerCards() {
           (old.user?.is_admin && !hass.user?.is_admin))
       ) {
         this.panel = null;
+        this.library = this.presets = [];
+        this.pendingRecord = null;
         this.catalog = [];
         this.result =
           this.documentData =
@@ -745,8 +216,11 @@ function registerCards() {
       }
 
       this._hass = hass;
+      this.loadFilters();
       this.localize(hass);
-      if (this.registry !== hass.entities || !this.ids) {
+      if (old?.entities !== hass.entities || old?.devices !== hass.devices) this.catalog = [];
+      const rebuild = this.registry !== hass.entities || !this.ids;
+      if (rebuild) {
         this.registry = hass.entities;
         this.ids = registryIds(hass, TASK_KEY);
         this.counters = registryIds(hass, COUNTER_KEY);
@@ -757,6 +231,7 @@ function registerCards() {
           .map((e) => e.entity_id);
       } else if (
         old?.devices === hass.devices &&
+        (this.filters.group !== "area" || old.areas === hass.areas) &&
         old.user === hass.user &&
         this.related.length &&
         [
@@ -766,6 +241,24 @@ function registerCards() {
         ].every((id) => old.states[id] === hass.states[id])
       )
         return;
+      if (!rebuild && old && old.entities === hass.entities && old.devices === hass.devices &&
+          old.user === hass.user && old.config === hass.config &&
+          this.shadowRoot?.querySelector("[data-rows]") && this.patchList()) {
+        const tasks = this.tasks();
+        const heading = this.shadowRoot.querySelector("header h2");
+        heading.textContent = this._config.title ?? (this.deviceName(this._deviceId(tasks)) || this.t("tasks"));
+        const template = document.createElement("template");
+        template.innerHTML = this.controls(tasks);
+        for (const selector of [".summary", ".priorities", "[data-filter=device]", "[data-filter=category]"]) {
+          const next = template.content.querySelector(selector);
+          const prior = this.shadowRoot.querySelector(selector);
+          if (prior && next && prior.outerHTML !== next.outerHTML) prior.replaceWith(next);
+        }
+        const footer = this.shadowRoot.querySelector("footer");
+        if (footer) footer.outerHTML = this.footer(tasks);
+        else this.shadowRoot.querySelector(".stack > .actions:last-child")?.insertAdjacentHTML("beforebegin", this.footer(tasks));
+        return;
+      }
       if (!this.panel) this._render();
     }
     _deviceId(tasks) {
@@ -795,7 +288,7 @@ function registerCards() {
     tasks() {
       const h = this._hass;
       const ids = this._config.entities?.length
-        ? this._config.entities
+        ? unique(this._config.entities)
         : this.ids.length
           ? this.ids
           : this.related.length
@@ -806,7 +299,7 @@ function registerCards() {
         .filter(
           (t) =>
             t &&
-            this.isTask(t) &&
+            this.isTask(t) && !t.attributes.archived &&
             (!this._config.device || this.device(t) === this._config.device),
         )
         .sort(
@@ -815,25 +308,39 @@ function registerCards() {
             (b.attributes.progress || 0) - (a.attributes.progress || 0),
         );
     }
-    async rpc(op, data = {}) {
-      const userId = this._hass.user?.id;
-      if (!this.admin) throw Error();
-      const result = await this._hass.callWS({
-        type: "appliance_care/manage",
-        op,
-        data,
-      });
-      if (!this.admin || this._hass.user?.id !== userId) throw Error();
-      return result;
+    loadFilters() {
+      const user = this._hass.user?.id;
+      const key = user ? "appliance_care:" + JSON.stringify([
+        user, globalThis.location?.pathname, this._config.preference_id || this._config
+      ]) : null;
+      if (key === this.preferenceKey) return;
+      this.preferenceKey = key;
+      this.filters = {};
+      if (!key) return;
+      try {
+        const saved = JSON.parse(localStorage.getItem(key));
+        for (const k of ["device","category","priority","state","search","group"])
+          if (typeof saved?.[k] === "string") this.filters[k] = saved[k];
+      } catch { /* Storage is optional in private browsing. */ }
     }
-    get admin() {
-      return this._hass.user?.is_admin === true;
-    }
-    async refreshCatalog() {
-      this.catalog = this.admin ? await this.rpc("list") : [];
-      return this.catalog.filter(
-        (a) => !this._config.device || this._config.device === a.device,
-      );
+    grouped(rows) {
+      const groups = new Map();
+      for (const t of rows) {
+        const id = this.device(t);
+        const area = this._hass.entities?.[t.entity_id]?.area_id ||
+          this._hass.devices?.[id]?.area_id;
+        const key = this.filters.group;
+        const label = key === "appliance" ? this.deviceName(id) :
+          key === "category" ? t.attributes.category :
+          key === "area" ? this._hass.areas?.[area]?.name :
+          key === "urgency" ? this.t(this.priority(t)) : "";
+        const group = key ? label || this.t("ungrouped") : "";
+        const identity = key === "appliance" ? id : key === "area" ? area : group;
+        if (!groups.has(identity)) groups.set(identity, {label: group, items: []});
+        groups.get(identity).items.push(this.row(t));
+      }
+      return [...groups.values()].map(({label, items}) =>
+        (label ? `<h3>${esc(label)}</h3>` : "") + items.join("")).join("");
     }
     selected(tasks) {
       const f = this.filters;
@@ -854,219 +361,52 @@ function registerCards() {
             .includes((f.search || "").toLowerCase()),
       );
     }
-    date(value) {
-      if (!value) return this.t("never");
-      return new Intl.DateTimeFormat(this.locale, {
-        dateStyle: "medium",
-        timeZone: this._hass.config.time_zone,
-      }).format(new Date(value));
+    saveFilters(tasks) {
+      const f = this.filters;
+      if (tasks.length && !tasks.some(isUnavailable)) {
+        if (f.device && !tasks.some(t => this.device(t) === f.device)) delete f.device;
+        if (f.category && !tasks.some(t => t.attributes.category === f.category)) delete f.category;
+      }
+      if (this.preferenceKey) {
+        try { localStorage.setItem(this.preferenceKey, JSON.stringify(f)); }
+        catch { /* The current session can still use filters. */ }
+      }
     }
-    money(value, currency = this._hass.config.currency) {
-      return /^[a-z]{3}$/i.test(currency || "")
-        ? new Intl.NumberFormat(this.locale, {
-            style: "currency",
-            currency,
-          }).format(value)
-        : String(value);
-    }
-    hint(t) {
-      const a = t.attributes;
-      if (isUnavailable(t)) return this.t("unavailable");
-      const key = ["cycles", "hours", "days"]
-        .filter((k) => a[k + "_limit"] > 0 && a[k + "_remaining"] != null)
-        .sort(
-          (a1, b) =>
-            a[a1 + "_remaining"] / a[a1 + "_limit"] -
-            a[b + "_remaining"] / a[b + "_limit"],
-        )[0];
-      if (!key) return "";
-      const n = a[key + "_remaining"];
-      return this.t(n < 0 ? "late" : "remaining", {
-        duration: this.unit(n, key.slice(0, -1)),
-      });
-    }
-    statusKey(t) {
-      return Object.hasOwn(STATUS_ORDER, t.state) ? t.state : "unavailable";
-    }
-    row(t) {
-      const a = t.attributes,
-        id = t.entity_id;
-      const p = Math.min(100, Math.max(0, Number(a.progress) || 0));
-      return `<article style="--tone:${this.tone(t)}">
-  <div class="line">${this._config.circular && this._config.show_progress ? this.dial(t) : icon(a.task_icon || "mdi:wrench-outline")}<div class="grow">
-  <small>${esc(unique([this.deviceName(this.device(t)), a.category]).join(" · "))}</small>
-  <h3>${button("info", esc(a.task || a.friendly_name || id), id, "plain")}</h3></div>
-  <span class="pill">${this.t(t.state === "overdue" && a.next_due && this.daysTo(a.next_due) === 0 && a.days_remaining <= 0 && a.days_limit ? "due_today" : this.statusKey(t))} · ${p}%</span></div>
-  ${this._config.show_progress && !this._config.circular ? `<div class="meter"><i style="width:${p}%"></i></div>` : ""}
-  <div class="line"><small>${esc(this.hint(t))}</small><small>${this.t("last")} · ${this.date(a.last_service)}</small></div>
-  ${a.instructions ? `<p>${esc(a.instructions)}</p>` : ""}
-  <div class="actions">${this.actions(t)}</div></article>`;
-    }
-    actions(t) {
-      if (isUnavailable(t)) return "";
-      const id = t.entity_id;
-      return (
-        button("done", this.t("done"), id) +
-        (["due_soon", "overdue"].includes(t.state)
-          ? button("later", this.t("later"), id)
-          : "") +
-        (this.admin ? button("options", this.t("tools"), id) : "")
-      );
-    }
-    footer(tasks) {
-      const d = this._deviceId(tasks);
-      const c =
-        this._config.counter_entity ||
-        (d &&
-          this.counters.find((id) => this._hass.entities[id]?.device_id === d));
-      const counter = this._hass.states[c];
-      if (!this._config.show_counter || isUnavailable(counter)) return "";
-      return `<footer><small>${this.unit(+counter.state, "cycle")} ${counter.attributes.cycle_in_progress ? this.t("running") : ""}</small>${button("cycle", this.t("add_cycle"), c)}</footer>`;
-    }
-    navigation() {
-      const tabs = [
-        "tasks",
-        "calendar",
-        ...(this.admin ? ["journal", "statistics"] : []),
-      ];
-      return `<nav>${tabs.map((k) => button("tab", this.t(k), k, this.tab === k ? "active" : "")).join("")}</nav>`;
-    }
-    controls(tasks) {
-      const select = (key, label, values, display = (v) => v) =>
-        `<select aria-label="${this.t(label)}" data-filter="${key}">${option("", this.t(label))}${unique(
-          values,
-        )
-          .map((v) => option(v, display(v), this.filters[key]))
-          .join("")}</select>`;
-      return `<div class="summary">${["overdue", "due_soon", "ok"].map((k) => `<button data-action="state" aria-pressed="${this.filters.state === k}" data-id="${k}" class="${this.filters.state === k ? "active" : ""}" style="--tone:${this.tone({ state: k, attributes: { progress: k === "due_soon" ? 90 : 0 } })}"><strong>${tasks.filter((t) => t.state === k).length}</strong>${this.t(k)}</button>`).join("")}</div>
-  <div class="priorities">${["critical", "high", "medium", "low"].map((k) => button("priority", this.t(k) + " · " + tasks.filter((t) => this.priority(t) === k).length, k, this.filters.priority === k ? "active" : "")).join("")}</div>
-  <div class="filters"><input data-filter="search" type="search" aria-label="${this.t("search")}" placeholder="${this.t("search")}" value="${esc(this.filters.search)}">
-  ${
-    this._config.device
-      ? ""
-      : select(
-          "device",
-          "appliance",
-          tasks.map((t) => this.device(t)),
-          (d) => this.deviceName(d),
-        )
-  }
-  ${select(
-    "category",
-    "category",
-    tasks.map((t) => t.attributes.category),
-  )}</div>`;
-    }
-    calendar(tasks) {
-      const month = new Date(this.dateInput());
-      month.setUTCDate(1);
-      month.setUTCMonth(month.getUTCMonth() + this.month);
-      const fmt = new Intl.DateTimeFormat(this.locale, {
-        month: "long",
-        year: "numeric",
-        timeZone: "UTC",
-      });
-      const local = new Intl.DateTimeFormat(this.locale, {
-        month: "long",
-        year: "numeric",
-        timeZone: this._hass.config.time_zone,
-      });
-      const events = tasks
-        .filter(
-          (t) =>
-            t.attributes.next_due &&
-            local.format(new Date(t.attributes.next_due)) === fmt.format(month),
-        )
-        .sort(
-          (a, b) =>
-            Date.parse(a.attributes.next_due) -
-            Date.parse(b.attributes.next_due),
-        );
-      return (
-        `<header>${button("month", "‹" + `<span class="sr">${this.t("back")}</span>`, "-1")}${fmt.format(month)}${button("month", "›" + `<span class="sr">${this.t("next")}</span>`, "1")}</header>` +
-        events
-          .map(
-            (t) =>
-              `<article>${t.attributes.estimated ? this.t("estimated") + " · " : ""}${this.date(t.attributes.next_due)}<b>${esc(t.attributes.task)}</b>${esc(this.deviceName(this.device(t)))}</article>`,
-          )
-          .join("")
-      );
-    }
-    async details() {
-      const list = await this.refreshCatalog();
-      const entry = list.find((a) => a.id === this.appliance) || list[0];
-      if (!entry) return;
-      this.appliance = entry.id;
-      this.result = await this.rpc(this.tab, {
-        entry_id: entry.id,
-        days: this.period,
-        query: this.query || "",
-        offset: this.offset,
-      });
-      this._render();
-    }
-    detailsView() {
-      const r = this.result;
-      if (!r) return this.t("empty");
-      const selector = `<select data-view="appliance" aria-label="${this.t("appliance")}">${this.catalog
-        .filter((a) => !this._config.device || a.device === this._config.device)
-        .map((a) => option(a.id, a.name, this.appliance))
-        .join("")}</select>`;
-      if (this.tab === "journal")
-        return (
-          selector +
-          `<div class="line"><input class="grow" data-view="query" type="search" value="${esc(this.query)}" placeholder="${this.t("search")}">${button("refresh", this.t("search"))}</div>` +
-          r.rows
-            .map(
-              (v) =>
-                `<article><header><b>${esc(v.task)}</b>${this.money(v.cost, v.currency)}</header><small>${this.date(v.date)} · ${this.unit(v.cycles, "cycle")} · ${this.unit(v.hours, "hour")}</small>${esc([v.part, v.note].filter(Boolean).join(" · "))}</article>`,
-            )
-            .join("") +
-          `<footer>${this.offset ? button("page", this.t("back"), "-30") : ""}${r.total}${this.offset + 30 < r.total ? button("page", this.t("next"), "30") : ""}</footer>`
-        );
-      const groups = Object.create(null);
-      for (const row of r)
-        for (const [k, v] of Object.entries(row.categories))
-          groups[k] = (groups[k] || 0) + v;
-      return (
-        selector +
-        `<div class="line">${[7, 30, 365].map((d) => button("period", this.unit(d, "day"), d, this.period === d ? "active" : "")).join("")}</div>` +
-        ["cycles", "hours", "services", "overdue", "cost"]
-          .map((k) => {
-            const values = r.map((v) => v[k]),
-              sum = values.reduce((a, b) => a + b, 0),
-              max = Math.max(...values, 1);
-            return `<article><header>${this.t(k)}<b>${k === "cost" ? this.money(sum) : sum.toLocaleString(this.locale, { maximumFractionDigits: 2 })}</b></header>
-    <div class="bars" style="gap:${r.length > 30 ? 0 : 2}px">${values.map((v, i) => `<span title="${r[i].date} · ${v}" style="height:${(v / max) * 100}%"></span>`).join("")}</div></article>`;
-          })
-          .join("") +
-        Object.entries(groups)
-          .map(
-            ([k, v]) =>
-              `<p>${esc(k || this.t("general"))} · ${this.money(v)}</p>`,
-          )
-          .join("")
-      );
-    }
-    menu() {
-      return this.admin
-        ? ["settings", "download", "csv", "import"]
-            .map((k) => button(k, this.t(k)))
-            .join("")
-        : "";
-    }
-    content(tasks) {
-      if (this.tab === "calendar") return this.calendar(tasks);
-      if (this.tab !== "tasks" && this.admin) return this.detailsView();
+    patchList() {
+      const root = this.shadowRoot;
+      const list = root?.querySelector("[data-rows]");
+      if (!list || this.mode !== "manager" || this.tab !== "tasks" || this.panel)
+        return false;
+      const tasks = this.tasks();
+      this.saveFilters(tasks);
       const rows = this.selected(tasks);
       this.visibleCount = rows.length;
-      return (
-        this.controls(tasks) +
-        (rows.map((t) => this.row(t)).join("") ||
-          `<p class="muted">${this.t("empty")}</p>`) +
-        this.footer(tasks) +
-        `<div class="actions">${this.menu()}</div>`
-      );
+      const selection = root.querySelector("[data-selection]");
+      if (selection) selection.hidden = !rows.length;
+      if (this.filters.group) {
+        const html = this.grouped(rows) || `<p class="muted">${this.t("empty")}</p>`;
+        if (list.rendered !== html) list.innerHTML = list.rendered = html;
+        return true;
+      }
+      const old = new Map([...list.children].map(el => [el.dataset.id, el]));
+      const keep = new Set(rows.map(t => t.entity_id));
+      for (const [id, el] of old) if (!keep.has(id)) el.remove();
+      for (const [i,t] of rows.entries()) {
+        const html = this.row(t);
+        let el = old.get(t.entity_id);
+        if (!el || el.rendered !== html) {
+          const template = document.createElement("template");
+          template.innerHTML = html;
+          el?.remove();
+          el = template.content.firstElementChild;
+          el.dataset.id = t.entity_id;
+          el.rendered = html;
+        }
+        if (list.children[i] !== el)
+          list.insertBefore(el, list.children[i] || null);
+      }
+      if (!rows.length) list.innerHTML = `<p class="muted">${this.t("empty")}</p>`;
+      return true;
     }
     _render() {
       if (!this._hass || !this._strings.tasks) return;
@@ -1100,6 +440,7 @@ function registerCards() {
         this.hidden = !visible.length && !this.preview;
         root.innerHTML = `<style>${css}</style><ha-card><div role="status" class="message">${esc(this.message)}</div><div class="${this.mode === "badge" ? "line" : "tiles"}">${visible.map((t) => this.mini(t)).join("") || this.t("empty")}</div></ha-card>`;
       }
+      this.patchList();
       this.bindFields();
     }
     onInput(el) {
@@ -1107,11 +448,7 @@ function registerCards() {
       if (draft) draft.dataset.modified = "1";
       if (el.dataset.filter === "search") {
         this.filters.search = el.value;
-        const pos = el.selectionStart;
-        this._render();
-        const input = this.shadowRoot.querySelector("[data-filter=search]");
-        input.focus();
-        input.setSelectionRange(pos, pos);
+        this.patchList();
       }
       if (el.dataset.view === "query") {
         this.query = el.value;
@@ -1120,6 +457,12 @@ function registerCards() {
       this.taskPreview(el);
     }
     onChange(el) {
+      if (el.name === "batch") {
+        const root = this.shadowRoot;
+        root.querySelector("[data-count]").textContent =
+          root.querySelectorAll("[name=batch]:checked").length + " / " + root.querySelectorAll("[name=batch]").length;
+        return;
+      }
       if (el.name === "settingsDevice")
         return this.run(() => this.taskAction("settings", el.value));
       if (el.dataset.filter && el.dataset.filter !== "search") {
@@ -1131,6 +474,14 @@ function registerCards() {
         this.offset = 0;
         this.run(() => this.details());
       }
+      if (el.name === "templates_file" && el.files[0])
+        return this.run(async () => {
+          const doc = JSON.parse(await el.files[0].text());
+          if (doc.format !== "appliance_care_templates" || doc.version !== 1 ||
+              !Array.isArray(doc.templates)) throw Error();
+          await this.rpc("templates",{templates:doc.templates});
+          return this.act("library");
+        });
       if (el.type === "file" && el.files[0])
         return this.run(() => this.previewImport(el.files[0]));
       this.changedField(el);
@@ -1139,7 +490,12 @@ function registerCards() {
       this.documentData = null;
       this.previewRows = null;
       this._render();
-      const document = JSON.parse(await file.text());
+      let document;
+      try {
+        document = JSON.parse(await file.text());
+      } catch {
+        throw Object.assign(Error(), {code:"invalid_backup"});
+      }
       const rows = await this.rpc("preview", {
         document,
         group: this.t("general"),
@@ -1148,22 +504,30 @@ function registerCards() {
       this.previewRows = rows;
       this._render();
     }
+    errorLabel(error) {
+      if (this._hass?.connected === false) return "offline";
+      const code = error?.code;
+      if (["missing_name","missing_limit","invalid_backup","future_date"].includes(code))
+        return code;
+      if (["unauthorized","forbidden","unauthorized_user"].includes(code)) return "denied";
+      if (["connection_lost","disconnected","timeout"].includes(code)) return "offline";
+      return code === "invalid_data" ? "invalid" : "error";
+    }
     async run(fn) {
       if (this.busy) return;
       this.busy = true;
       this.message = "";
       const status = this.shadowRoot.querySelector("[role=status]");
+      status.classList.remove("error");
       status.textContent = this.t("loading");
       try {
         await fn();
         if (status.isConnected) status.textContent = this.message || "";
       } catch (error) {
-        console.debug("Appliance Care", error?.message || error?.code);
         const target = this.shadowRoot.querySelector("[role=status]");
         target.classList.add("error");
-        target.textContent = this.t(
-          error.code === "invalid_data" ? "invalid" : "error",
-        );
+        target.textContent = this.t(this.errorLabel(error));
+        error?.field?.focus?.();
       } finally {
         this.busy = false;
       }
@@ -1175,6 +539,34 @@ function registerCards() {
     }
     async act(action, id) {
       switch (action) {
+        case "library": {
+          const items = this.library = await this.rpc("templates");
+          this.panel = () => `<h3>${this.t("library")}</h3>
+            ${button("new_template",this.t("save_template"))}
+            ${items.map((t,i)=>`<header>${esc(t.name)} ${button("edit_template",this.t("edit"),i)} ${button("remove_template",this.t("delete"),i)}</header>`).join("")}
+            ${button("download_templates",this.t("download"))}
+            <label>${this.t("import")}<input type="file" name="templates_file" accept=".json"></label>
+            ${button("cancel",this.t("back"))}`;
+          return this._render();
+        }
+        case "download_templates":
+          return download("templates.json",JSON.stringify({format:"appliance_care_templates",version:1,templates:this.library}),"application/json");
+        case "remove_template":
+        case "new_template":
+        case "save_template":
+        case "edit_template": {
+          const t = action === "save_template" ?
+            this.catalog.flatMap(e=>e.tasks).find(t=>t.sensor===id).config :
+            action === "new_template" ? {} : this.library[+id];
+          const prior = action === "edit_template" ? t.name : "";
+          this.panel = () => `<form data-kind="template" data-id="${esc(prior)}">
+            ${action === "remove_template" ? this.t("delete")+" · "+esc(t.name)+
+            `<input type="hidden" name="remove" value="${esc(t.name)}">` : this.taskFields(t,true)}
+            ${this.submitButtons()}</form>`;
+          return this._render();
+        }
+        case "appliance_view":
+          return this.applianceView(id);
         case "info":
           this.dispatchEvent(
             new CustomEvent("hass-more-info", {
@@ -1184,6 +576,9 @@ function registerCards() {
             }),
           );
           return;
+        case "reset_filters":
+          this.filters = {};
+          break;
         case "priority":
           this.filters.state = "";
           this.filters.priority = this.filters.priority === id ? "" : id;
@@ -1196,22 +591,39 @@ function registerCards() {
           this.tab = id;
           this.offset = 0;
           this.result = null;
-          if (["statistics", "journal"].includes(id)) return this.details();
+          if (["statistics", "journal"].includes(id)) return this.details(true);
+          break;
+        case "compare":
+          this.result = await this.rpc("comparisons",{period:id});
+          this.tab="comparisons";
           break;
         case "period":
           this.period = +id;
           return this.details();
+        case "undo_record":
+        case "edit_record":
+          return this.editRecord(+id,action === "undo_record");
         case "refresh":
           this.offset = 0;
           return this.details();
         case "page":
           this.offset += Number(id);
           return this.details();
+        case "vacation_all": {
+          const until = this.shadowRoot.querySelector("[name=vacation_until]").value;
+          await this.rpc("settings",{entry_id:this.settingsEntry.id,all:true,
+            settings:{vacation_until:until || null}});
+          return this.close(true);
+        }
         case "month":
           this.month += Number(id);
           break;
         case "cancel":
           return this.close();
+        case "select_tasks":
+        case "review_tasks":
+        case "apply_tasks":
+          return this.batchAction(action,id);
         case "cycle":
           await this._hass.callService(
             PLATFORM,
@@ -1222,6 +634,23 @@ function registerCards() {
           return this.close(true);
         case "done":
           return this.serviceDialog(id);
+        case "archives": {
+          if (id) {
+            const [entry_id,key,archived] = JSON.parse(id);
+            await this.rpc("archive",{entry_id,key,archived});
+          }
+          const entries = await this.refreshCatalog();
+          const toggle = (a, t) => {
+            const archived = t ? t.archived : a.archived;
+            return button("archives",this.t(archived ? "reactivate" : "archive"),
+              JSON.stringify([a.id,t?.key ?? null,!archived]));
+          };
+          this.panel = () => `<h3>${this.t("archives")}</h3>` + entries.map(a =>
+            `<header><b>${esc(a.name)}</b>${toggle(a)}</header>` +
+            a.tasks.map(t => `<div class="line">${esc(t.config.name)} ${toggle(a,t)}</div>`).join("")
+          ).join("") + button("cancel",this.t("back"));
+          return this._render();
+        }
         case "download":
         case "csv": {
           const data = await this.rpc("export");
@@ -1260,6 +689,22 @@ function registerCards() {
           }
           return;
         }
+        case "backups": {
+          if (id) {
+            const data = await this.rpc("backups",{id});
+            return download("appliance-care-"+id+".json",JSON.stringify(data),"application/json");
+          }
+          const s = await this.rpc("backups");
+          this.panel = () => `<form data-kind="backups"><h3>${this.t("backups")}</h3>
+            ${s.failed ? this.t("backup_failed") : ""}
+            <select name="days" aria-label="${this.t("backups")}">
+              ${[0,1,7,30].map(n=>option(n,n?this.unit(n,"day"):this.t("off"),s.days)).join("")}
+            </select>
+            ${this.field("keep",s.keep,"number","min=1 max=30 required")}
+            ${s.files.map(v=>button("backups",this.t("download")+" · "+this.date(v.date),v.id)).join("")}
+            ${this.submitButtons()}</form>`;
+          return this._render();
+        }
         case "import":
           this.previewRows = null;
           this.panel = () =>
@@ -1282,81 +727,6 @@ function registerCards() {
           return this.extra(action, id);
       }
       this._render();
-    }
-  }
-  class Editor extends Localized {
-    setConfig(config) {
-      this.config = config;
-      this._render();
-    }
-    set hass(hass) {
-      this._hass = hass;
-      this.localize(hass);
-      if (this.form) this.form.hass = hass;
-    }
-    _render() {
-      if (!this._hass || !this.config || !this._strings.tasks) return;
-      if (!this.form) {
-        this.form = document.createElement("ha-form");
-        this.form.addEventListener("value-changed", (e) =>
-          this.dispatchEvent(
-            new CustomEvent("config-changed", {
-              detail: { config: { ...this.config, ...e.detail.value } },
-              bubbles: true,
-              composed: true,
-            }),
-          ),
-        );
-        this.append(this.form);
-      }
-      this.form.computeLabel = (field) =>
-        this.t(field.name === "device" ? "appliance" : field.name);
-      this.form.hass = this._hass;
-      this.form.data = { ...defaults, ...this.config };
-      this.form.schema = [
-        { name: "title", selector: { text: {} } },
-        { name: "device", selector: { device: { integration: PLATFORM } } },
-        {
-          name: "mode",
-          selector: {
-            select: {
-              options: ["manager", "compact", "badge"].map((value) => ({
-                value,
-                label: this.t(value),
-              })),
-            },
-          },
-        },
-        {
-          name: "entities",
-          selector: {
-            entity: { domain: "sensor", integration: PLATFORM, multiple: true },
-          },
-        },
-        {
-          name: "before",
-          selector: { number: { min: 0, max: 3650, mode: "box" } },
-        },
-        {
-          name: "after",
-          selector: { number: { min: 0, max: 3650, mode: "box" } },
-        },
-        { name: "only_due", selector: { boolean: {} } },
-        { name: "count", selector: { number: { min: 1, max: 8, step: 1 } } },
-        { name: "accent", selector: { text: {} } },
-        ...[
-          "show_progress",
-          "show_counter",
-          "circular",
-          "show_name",
-          "show_age",
-          "show_summary",
-          "show_notes",
-          "show_urgency",
-          "tile_background",
-          "dial_background",
-        ].map((name) => ({ name, selector: { boolean: {} } })),
-      ];
     }
   }
   if (!customElements.get(CARD_TAG))

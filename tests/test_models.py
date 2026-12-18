@@ -172,3 +172,25 @@ async def test_task_does_not_reopen_during_repeated_hour(hass):
     assert compute_progress(
         ApplianceState(), TaskState(last_service=start), TaskLimits(days=1), now
     ).is_overdue
+
+
+def test_independent_rules():
+    """Use the same rules without a running Home Assistant event loop."""
+    from types import SimpleNamespace
+
+    from custom_components.appliance_care.detection import is_active
+    from custom_components.appliance_care.interventions import record_service
+    from custom_components.appliance_care.models import ApplianceState, TaskState
+    from custom_components.appliance_care.statistics import usage_rates
+    from homeassistant.util import dt as dt_util
+
+    assert is_active(
+        SimpleNamespace(state="on"),
+        {"detection_mode": "state", "active_states": ["on"]},
+    )
+    appliance = ApplianceState(cycles=9)
+    task = TaskState()
+    record_service(task, appliance, dt_util.utcnow(), None, None, 5, "EUR", False)
+    assert task.baseline_cycles == 9
+    assert appliance.cycles == 9
+    assert usage_rates(appliance, dt_util.now().date()) == (0, 0)
