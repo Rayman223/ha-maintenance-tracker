@@ -95,6 +95,12 @@ class CyclesSensor(MaintenanceEntity, SensorEntity):
         """Expose the in-flight cycle, useful for troubleshooting detection."""
         appliance = self.coordinator.data.appliance
         return {
+            "detection_mode": self.coordinator.detection_mode,
+            "counter_source": appliance.counter_source,
+            "counter_reading": appliance.counter_reading
+            if self.coordinator.counter_available
+            else None,
+            "counter_reset": appliance.counter_reset,
             "cycle_in_progress": appliance.active_since is not None,
             "cycle_started_at": appliance.active_since,
         }
@@ -174,7 +180,7 @@ class TaskStatusSensor(MaintenanceTaskEntity, SensorEntity):
             "cycles_since_service": progress.cycles_since,
             "cycles_limit": progress.limits.cycles,
             "cycles_remaining": progress.remaining_cycles,
-            "hours_since_service": round(progress.hours_since, 1),
+            "hours_since_service": progress.hours_since,
             "hours_limit": progress.limits.hours,
             "hours_remaining": progress.remaining_hours,
             "days_since_service": (

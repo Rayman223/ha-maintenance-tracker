@@ -288,6 +288,98 @@ test("an unmarked namesake is linked only by explicit selection", async () => {
 });
 
 
+test("pagination reuses the catalog", async () => {
+  const c = new Card(), calls = [];
+  c._hass = {user:{is_admin:true},callWS:async ({op}) => {calls.push(op);return [{id:"washer"}];}};
+  c.tab="journal";
+  c._render=()=>{};
+  await c.details(true);
+  await c.act("page","30");
+  assert.deepEqual(calls,["list","journal","journal"]);
+});
+
+test("reuses formatters within a locale and respects timezone changes", () => {
+  const card = new Card();
+  card.locale="fr";
+  card._hass={config:{time_zone:"UTC"}};
+  const day=card.date("2026-04-01T23:00:00Z");
+  card.date("2026-04-01T23:00:00Z");
+  assert.equal(card.formats.size,1);
+  card._hass.config.time_zone="Europe/Brussels";
+  assert.notEqual(card.date("2026-04-01T23:00:00Z"),day);
+});
+
+
+test("reconfiguring a mounted manager rebuilds its header and filters", () => {
+  const c = new Card();
+  let renders = 0;
+  c.localize = () => {};
+  c._render = () => { renders++; };
+  c.hass = {entities:{}, states:{}, user:{id:"u"}};
+  c.shadowRoot = {querySelector: () => true};
+  c.patchList = () => assert.fail("stale config");
+  c.setConfig({title:"Changed"});
+  assert.equal(renders, 2);
+});
+
+test("manager shows every active threshold and labels estimates",()=>{
+  const c=new Card();
+  c.setConfig({});
+  c.locale="fr";
+  c._hass={config:{time_zone:"Europe/Brussels"}};
+  const task={state:"overdue",attributes:{next_due:"2026-03-03",estimated:true,days_limit:30,days_since_service:35,cycles_limit:5,cycles_since_service:3,hours_limit:8,hours_since_service:2}};
+  const html=c.thresholds(task);
+  assert.equal(html.match(/class="meter"/g).length,3);
+  assert.match(html,/estimated/);
+  c._strings = {hour_other:"{n} heures",hour_one:"{n} heure"};
+  task.attributes.hours_limit = 0.01;
+  task.attributes.hours_since_service = 0.005;
+  assert.match(c.thresholds(task), /0,005 heure \/ 0,01 heure/);
+  assert.match(html,/width:100%/);
+  assert.equal(c.thresholds({state:"unavailable"}),"");
+});
+
+test("groups by area and isolates stored filters", () => {
+  const values = new Map();
+  context.localStorage = {getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
+  const c = new Card();
+  c._render=()=>{};
+  c.setConfig({preference_id:"a"});
+  c._hass={user:{id:"A"},entities:{},areas:{},states:{}};
+  c.loadFilters();
+  c.filters={group:"area",search:"filter"};
+  c.content([]);
+  c._hass.user.id="B";
+  c.loadFilters();
+  assert.equal(c.filters.search,undefined);
+  c._hass.user.id="A";
+  c.loadFilters();
+  assert.equal(c.filters.search,"filter");
+  c.row=()=>"test";
+  assert.match(c.grouped([{attributes:{}}]),/ungrouped/);
+  c.filters.group = "appliance";
+  c.device = t => t.id;
+  c.deviceName = () => "Washer";
+  assert.equal(c.grouped([{id:1},{id:2}]), "<h3>Washer</h3>test<h3>Washer</h3>test");
+  c.setConfig({preference_id:"b"});
+  assert.equal(c.filters.search,undefined);
+});
+
+test("device view never fetches history for non admins",async()=>{
+  const c=new Card();
+  c._hass={user:{is_admin:false},devices:{a:{name:"Washer"}},entities:{one:{device_id:"a"}},states:{}};
+  c.tasks=()=>[{entity_id:"one",attributes:{task:"Filter"}},{entity_id:"two",attributes:{task:"Other"}}];
+  c._render=()=>{};
+  await c.applianceView("a");
+  assert.match(c.panel(),/Filter/);
+  assert.doesNotMatch(c.panel(),/Other|journal/);
+  c._hass.entities.counter = {entity_id:"counter",device_id:"a",platform:"appliance_care",translation_key:"cycles"};
+  c._hass.states.counter = {state:"4",attributes:{detection_mode:"threshold",cycle_in_progress:true}};
+  await c.applianceView("a");
+  assert.match(c.panel(),/running/);
+  assert.doesNotMatch(c.panel(),/manual/);
+});
+
 test("batch handles failures, duplicates and offline tasks independently",async()=>{
   const c=new Card(), calls=[];
   const task=key=>({entity_id:key,state:"overdue",attributes:{task:key,task_ref:key}});
