@@ -614,9 +614,12 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             appliance.daily.get((today - timedelta(days=i)).isoformat(), [0, 0])
             for i in range(count)
         ]
-        return sum(r[0] for r in rows) / count, sum(
-            r[1] for r in rows
-        ) / count / SECONDS_PER_HOUR
+        # A recent week reacts to routine changes but keeps all weekdays.
+        weight = count + 7
+        recent = rows + rows[:7]
+        return sum(r[0] for r in recent) / weight, sum(
+            r[1] for r in recent
+        ) / weight / SECONDS_PER_HOUR
 
     def _check_manual(self) -> None:
         if self.detection_mode == "counter":

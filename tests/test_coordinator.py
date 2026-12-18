@@ -490,9 +490,9 @@ async def test_rates_shared(manual_entry, setup_integration, freezer):
             c.usage_rates()
         assert rates.call_count == 1
         await c.async_add_cycles(11)
-        assert c.usage_rates() == (1, 0)
+        assert c.usage_rates() == (22 / 18, 0)
         freezer.tick(timedelta(days=1))
-        assert c.usage_rates() == (11 / 12, 0)
+        assert c.usage_rates() == (22 / 19, 0)
         assert rates.call_count == 3
 
 
@@ -529,6 +529,29 @@ async def test_action_and_replay(hass, manual_entry, setup_integration, freezer)
         hass.bus.async_fire("mobile_app_notification_action", action)
     await hass.async_block_till_done()
     assert task.service_count == 1
+
+
+@pytest.mark.parametrize(
+    ("recent", "old", "expected"),
+    [(2, 2, 2), (2, 0, 28 / 37), (0, 2, 46 / 37), (0, 0, 0)],
+)
+async def test_weighted_forecast(
+    manual_entry, setup_integration, freezer, recent, old, expected
+):
+    """Recent and older weeks contribute equally for a steady routine."""
+    from homeassistant.util import dt as dt_util
+
+    await setup_integration(manual_entry)
+    c = manual_entry.runtime_data
+    freezer.tick(timedelta(days=30))
+    today = dt_util.now().date()
+    for i in range(30):
+        amount = recent if i < 7 else old
+        c.data.appliance.daily[(today - timedelta(days=i)).isoformat()] = [
+            amount,
+            amount * 3600,
+        ]
+    assert c.usage_rates() == pytest.approx((expected, expected))
 
 
 async def test_usage_due_date_is_stable(hass, manual_entry, setup_integration, freezer):

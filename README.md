@@ -275,6 +275,8 @@ actions:
       message: "{{ trigger.event.data.appliance }} needs servicing: {{ trigger.event.data.task }}"
 ```
 
+Usage forecasts require seven days of observations. The latest week has double weight in the last 30 observed days, including idle days. Two cycles per day for the latest week after 23 idle days gives 0.76 instead of 0.47 cycles per day. Constant use is unaffected. Calendar deadlines and actual service thresholds remain unchanged.
+
 ## How the counters work
 
 Counters are stored **once per appliance**, as lifetime totals. Each task
