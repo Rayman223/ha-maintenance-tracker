@@ -198,5 +198,7 @@
   "weekly": "Hebdomadaire",
   "weekday": "Jour de la semaine",
   "vacation_until": "Vacances jusqu’au (effacer pour reprendre)",
-  "vacation_all": "Appliquer uniquement les vacances à tous les appareils"
+  "vacation_all": "Appliquer uniquement les vacances à tous les appareils",
+  "source_warning": "Source {source} indisponible. Dernière lecture fiable le {last}.",
+  "source_timeout": "Délai d’alerte du capteur en minutes (0 désactive)"
 }

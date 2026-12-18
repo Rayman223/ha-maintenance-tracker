@@ -274,6 +274,29 @@ async def test_pause_does_not_split_a_cycle(
     assert coordinator.data.appliance.runtime == pytest.approx(3600, abs=1)
 
 
+async def test_source_health(
+    hass, detecting_entry, setup_integration, source_entity, freezer
+):
+    """Warn on unreadable samples and clear after a stable valid value."""
+    await setup_integration(detecting_entry)
+    c = detecting_entry.runtime_data
+    await c.async_settings({"source_timeout": 10})
+    await _advance(hass, freezer, 300)
+    assert not c.source_warning
+    await _advance(hass, freezer, 320)
+    await c.async_refresh()
+    assert c.source_warning
+    entity_id = "sensor.washing_machine_cycles"
+    assert hass.states.get(entity_id).attributes["source_warning"]
+    hass.states.async_set(source_entity, "0")
+    await hass.async_block_till_done()
+    assert not hass.states.get(entity_id).attributes["source_warning"]
+    assert hass.states.get(entity_id).attributes["source_missing_since"] is None
+    await _advance(hass, freezer, 900)
+    assert not c.source_warning
+    assert c.data.appliance.cycles == 0
+
+
 async def test_unavailable_source_does_not_end_a_cycle(
     hass: HomeAssistant,
     detecting_entry: MockConfigEntry,

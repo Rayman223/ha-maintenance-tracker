@@ -45,6 +45,8 @@ Choisissez plusieurs **Entretiens suggérés** ou saisissez un nom. Pour nettoye
 - Les administrateurs peuvent modifier ou annuler une intervention depuis le journal. L’annulation du seul relevé ancien est bloquée si la référence initiale manque.
 - **Historique** permet de rechercher une intervention. **Statistiques** regroupe les cycles, les heures, les interventions et les dépenses sur 7, 30 ou 365 jours. Seuls les montants dans la devise actuelle de Home Assistant sont additionnés.
 
+Une alerte persistante indique les sources indisponibles après 60 minutes de suivi continu. Réglez le délai dans Notifications, ou indiquez 0 pour désactiver ce contrôle. Un relevé stable reste valide.
+
 ## Sauvegardes et imports
 
 La configuration et les sauvegardes JSON restent en version 1. Le stockage interne passe en version 3 et sépare le journal des compteurs. Les données des versions 1 et 2 sont validées avant remplacement atomique. Conservez une sauvegarde avant mise à jour. Une ancienne version ne peut pas relire directement le nouveau stockage.

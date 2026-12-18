@@ -288,6 +288,8 @@ Usage forecasts require seven days of observations. The latest week has double w
 
 In Notifications, pause reminders until a local date or clear it to resume early. Apply vacation dates to all devices without changing any other preferences.
 
+In Notifications, set a source warning delay in minutes (60 by default, 0 to disable). A stable numeric reading remains valid. The local warning clears on recovery.
+
 ## How the counters work
 
 Counters are stored **once per appliance**, as lifetime totals. Each task

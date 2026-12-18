@@ -19,6 +19,7 @@ DEFAULTS = {
     "vacation_until": None,
     "persistent": True,
     "hour": None,
+    "source_timeout": 60,
     "targets": [],
     "prealert": False,
 }

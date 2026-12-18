@@ -89,6 +89,7 @@ SETTINGS = vol.Schema(
         vol.Optional("persistent"): bool,
         vol.Optional("prealert"): bool,
         vol.Optional("hour"): vol.Any(None, vol.All(int, vol.Range(min=0, max=23))),
+        vol.Optional("source_timeout"): vol.All(int, vol.Range(min=0, max=525600)),
         vol.Optional("targets"): [cv.slug],
     }
 )
