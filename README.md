@@ -286,6 +286,8 @@ actions:
 
 Usage forecasts require seven days of observations. The latest week has double weight in the last 30 observed days, including idle days. Two cycles per day for the latest week after 23 idle days gives 0.76 instead of 0.47 cycles per day. Constant use is unaffected. Calendar deadlines and actual service thresholds remain unchanged.
 
+In Notifications, pause reminders until a local date or clear it to resume early. Apply vacation dates to all devices without changing any other preferences.
+
 ## How the counters work
 
 Counters are stored **once per appliance**, as lifetime totals. Each task

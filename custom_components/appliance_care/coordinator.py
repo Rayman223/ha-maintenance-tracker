@@ -407,10 +407,21 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             if self.archived(key):
                 self._state.progress[key] = replace(p, status=STATUS_OK)
         changed = self._async_handle_due_tasks()
+        resuming = self.reminders.get("vacation_until") and not self.vacation_active
         for key, progress in self._state.progress.items():
+            task = self._state.tasks[key]
+            prior = task.token
             changed |= await reminders.deliver(
                 self, key, progress, self._state.tasks[key]
             )
+            if resuming and task.token and not prior:
+                # Spread pending notifications over successive refreshes.
+                break
+        else:
+            hour = self.reminders.get("hour")
+            if resuming and (hour is None or dt_util.now().hour >= hour):
+                self.reminders["vacation_until"] = None
+                changed = True
         if changed:
             # Remember that the alert was raised, so a restart does not repeat it.
             await self._async_save()
@@ -501,6 +512,12 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
         self._calendar_refresh = None
         await self._async_commit()
 
+    @property
+    def vacation_active(self) -> bool:
+        """Pause delivery up to the start of the selected local day."""
+        until = self.reminders.get("vacation_until")
+        return bool(until and dt_util.now().date() < date.fromisoformat(until))
+
     async def async_settings(self, options):
         """Apply and persist notification preferences."""
         if self.reminders["prealert"] and options.get("prealert") is False:
@@ -514,12 +531,22 @@ class MaintenanceCoordinator(DataUpdateCoordinator[MaintenanceData]):
             for key, task in self._state.tasks.items():
                 if task.alert:
                     self.clear_alert(key)
+        if (
+            self.reminders.get("vacation_until")
+            and options.get("vacation_until", True) is None
+        ):
+            # Pace early returns just like scheduled returns.
+            options = {**options, "vacation_until": dt_util.now().date().isoformat()}
         if any(
             options.get(k, self.reminders[k]) != self.reminders[k]
             for k in ("frequency", "weekday")
         ):
             self.digest_since = dt_util.now().date().isoformat()
         self.reminders.update(options)
+        if self.vacation_active:
+            for key, task in self._state.tasks.items():
+                if task.alert:
+                    self.clear_alert(key)
         if not self.reminders["persistent"]:
             for key in self._state.tasks:
                 self._async_dismiss_notification(key)

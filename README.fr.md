@@ -37,6 +37,7 @@ Choisissez plusieurs **Entretiens suggérés** ou saisissez un nom. Pour nettoye
 - **Effectué** permet de confirmer la date, de saisir une note, une pièce et un coût. Les compteurs de l’appareil restent inchangés. Pour une intervention antidatée, les relevés utilisés sont ceux du jour de saisie. Une intervention antérieure au dernier entretien enregistré complète uniquement le journal, les coûts et le nombre d’interventions.
 - **Archives** masque un appareil ou un entretien et suspend ses rappels. Le suivi des compteurs continue et le journal reste disponible. Réactivez les éléments dans ce même menu.
 - **Autres actions** permet de modifier, dupliquer ou supprimer une tâche. La suppression efface également son historique. Exportez d’abord une sauvegarde si vous souhaitez le conserver.
+- **Vacances** suspend les rappels jusqu’au début du jour choisi. Effacez la date pour reprendre. Le bouton dédié étend ce seul réglage à tous les appareils.
 - **Fiche appareil** regroupe les compteurs et les échéances. Les administrateurs voient les cinq dernières interventions et leurs coûts.
 - **Notifications** permet de choisir les préalertes, l’heure locale, les notifications persistantes et les téléphones. Le report propose demain à 9 h, des durées personnalisables avec `snooze_hours: [1, 24, 72]` et une date locale prioritaire. Le service `snooze` accepte le paramètre facultatif `until`.
 - Le résumé quotidien ou hebdomadaire regroupe les entretiens par destinataire à l’heure choisie (9 h par défaut). Le mode immédiat reste le réglage initial.

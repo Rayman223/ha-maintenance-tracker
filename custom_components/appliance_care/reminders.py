@@ -16,6 +16,7 @@ DEFAULTS = {
     "frequency": "instant",
     "weekday": 0,
     "enabled": True,
+    "vacation_until": None,
     "persistent": True,
     "hour": None,
     "targets": [],
@@ -63,6 +64,8 @@ async def deliver(coordinator, key, progress, task):
     elif not task.alert and options["hour"] is not None and now.hour < options["hour"]:
         return changed
 
+    if coordinator.vacation_active:
+        return changed
     if not task.token:
         task.snooze_until = None
         task.alert = stage
@@ -121,7 +124,7 @@ async def send_digests(hass, appliances):
         c = entry.runtime_data
         opts = c.reminders
         frequency = opts["frequency"]
-        if frequency == "instant" or not opts["enabled"]:
+        if frequency == "instant" or not opts["enabled"] or c.vacation_active:
             continue
         hour = opts["hour"] if opts["hour"] is not None else 9
         if now.hour < hour and frequency == "daily":

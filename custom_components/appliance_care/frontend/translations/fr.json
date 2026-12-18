@@ -196,5 +196,7 @@
   "digest": "Résumé des entretiens",
   "daily": "Quotidien",
   "weekly": "Hebdomadaire",
-  "weekday": "Jour de la semaine"
+  "weekday": "Jour de la semaine",
+  "vacation_until": "Vacances jusqu’au (effacer pour reprendre)",
+  "vacation_all": "Appliquer uniquement les vacances à tous les appareils"
 }
