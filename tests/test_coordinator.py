@@ -794,9 +794,10 @@ async def test_inline_storage(hass, manual_entry, setup_integration, version):
     snapshot = await c._store.async_load()
     assert c._store.version > version
     assert snapshot["appliance"]["cycles"] == 9
-    assert (await c._journals[snapshot["journal_slot"]].async_load())[key] == [record]
+    migrated = {**record, "record_id": "legacy_0"}
+    assert (await c._journals[snapshot["journal_slot"]].async_load())[key] == [migrated]
     await hass.config_entries.async_reload(manual_entry.entry_id)
-    assert manual_entry.runtime_data.data.tasks[key].history == [record]
+    assert manual_entry.runtime_data.data.tasks[key].history == [migrated]
     if version == 1:
         await store.async_save(snapshot)
         from custom_components.appliance_care.storage import MaintenanceStore
