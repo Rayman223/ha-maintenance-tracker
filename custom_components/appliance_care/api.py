@@ -66,7 +66,7 @@ APPLIANCE = vol.Schema(
     {
         vol.Required("name"): TEXT,
         vol.Optional("detection_mode", default="none"): vol.In(
-            ["none", "state", "threshold"]
+            ["none", "state", "threshold", "counter"]
         ),
         vol.Optional("source_entity"): cv.entity_id,
         vol.Optional("power_threshold"): NUMBER,
@@ -214,6 +214,8 @@ def validate_appliance(config):
     if (mode != "none" and not appliance.get("source_entity")) or (
         mode == "state" and not appliance.get("active_states")
     ):
+        raise invalid()
+    if mode == "counter" and not appliance["source_entity"].startswith("sensor."):
         raise invalid()
     return appliance
 
@@ -397,7 +399,10 @@ async def dashboard(hass, connection, msg):
         HomeAssistantError,
         OverflowError,
     ):
-        connection.send_error(msg["id"], "invalid_data", "invalid_task")
+        code = (
+            "invalid_backup" if msg["op"] in ("preview", "restore") else "invalid_data"
+        )
+        connection.send_error(msg["id"], code, code)
         return
     connection.send_result(msg["id"], result)
 
