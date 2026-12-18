@@ -254,3 +254,19 @@ async def test_fractional_days_rejected(hass, manual_entry, setup_integration):
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "whole_limits"}
+
+
+async def test_counter_options(hass, manual_entry, setup_integration):
+    """Only the counter sensor is needed."""
+    await setup_integration(manual_entry)
+    flow = hass.config_entries.options
+    result = await flow.async_init(manual_entry.entry_id)
+    result = await flow.async_configure(
+        result["flow_id"], {"detection_mode": "counter"}
+    )
+    result = await flow.async_configure(
+        result["flow_id"], {"source_entity": "sensor.counter"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert manual_entry.runtime_data.source_entity_id == "sensor.counter"

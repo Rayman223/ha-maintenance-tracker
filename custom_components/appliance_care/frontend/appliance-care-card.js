@@ -9,7 +9,7 @@
 
 const CARD_TAG = "appliance-care-card";
 const EDITOR_TAG = "appliance-care-card-editor";
-const VERSION = "0.1.0";
+const VERSION = "0.2.0-beta.1";
 
 const PLATFORM = "appliance_care";
 const TASK_KEY = "task_status";
@@ -590,6 +590,9 @@ function registerCards() {
           (key === "states" && mode !== "state");
         field.parentElement.hidden = field.disabled;
       }
+      form.elements.source.pattern = mode === "counter" ? "sensor[.][a-z0-9_]+" : ".+";
+      for (const opt of form.querySelectorAll("#entities option"))
+        opt.disabled = mode === "counter" && !opt.value.startsWith("sensor.");
       this.suggest(el, form);
     }
     readTask(set) {
@@ -650,7 +653,7 @@ function registerCards() {
    <fieldset data-appliance>
    ${this.devicePicker()}
    ${this.field("appliance", "", "text", "required maxlength=150", "empty_name")}
-   <label>${this.t("detection")}<select name="detection">${["none", "threshold", "state"].map((m) => option(m, this.t(m === "none" ? "manual" : m))).join("")}</select></label>
+   <label>${this.t("detection")}<select name="detection">${["none", "threshold", "state", "counter"].map((m) => option(m, this.t(m === "none" ? "manual" : m))).join("")}</select></label>
    ${this.field("source", "", "text", "list=entities required")}
    <datalist id="entities">${Object.keys(this._hass.states)
      .filter((k) => /^(sensor|binary_sensor|switch)\./.test(k))
@@ -755,6 +758,7 @@ function registerCards() {
 
       this._hass = hass;
       this.localize(hass);
+      if (old?.entities !== hass.entities || old?.devices !== hass.devices) this.catalog = [];
       const rebuild = this.registry !== hass.entities || !this.ids;
       if (rebuild) {
         this.registry = hass.entities;
@@ -949,6 +953,9 @@ function registerCards() {
           this.counters.find((id) => this._hass.entities[id]?.device_id === d));
       const counter = this._hass.states[c];
       if (!this._config.show_counter || isUnavailable(counter)) return "";
+      const a = counter.attributes;
+      if (a.counter_source)
+        return `<footer><small>${a.counter_reset ? this.t("counter_reset") : a.counter_reading == null ? this.t("unavailable") : this.unit(a.counter_reading, "cycle")}</small></footer>`;
       return `<footer><small>${this.unit(+counter.state, "cycle")} ${counter.attributes.cycle_in_progress ? this.t("running") : ""}</small>${button("cycle", this.t("add_cycle"), c)}</footer>`;
     }
     navigation() {
@@ -1020,8 +1027,10 @@ function registerCards() {
           .join("")
       );
     }
-    async details() {
-      const list = await this.refreshCatalog();
+    async details(reload = false) {
+      const list = reload || !this.catalog.length
+        ? await this.refreshCatalog()
+        : this.catalog.filter(a => !this._config.device || this._config.device === a.device);
       const entry = list.find((a) => a.id === this.appliance) || list[0];
       if (!entry) return;
       this.appliance = entry.id;
@@ -1248,7 +1257,7 @@ function registerCards() {
           this.tab = id;
           this.offset = 0;
           this.result = null;
-          if (["statistics", "journal"].includes(id)) return this.details();
+          if (["statistics", "journal"].includes(id)) return this.details(true);
           break;
         case "period":
           this.period = +id;
