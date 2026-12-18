@@ -179,5 +179,11 @@
   "appliance_view": "Appliance details",
   "idle": "Idle",
   "select_tasks": "Select tasks",
-  "batch_denied": "Permission denied"
+  "batch_denied": "Permission denied",
+  "missing_name": "Enter a task name.",
+  "missing_limit": "Enter at least one positive cycle, hour or day limit.",
+  "future_date": "Choose today or an earlier date.",
+  "invalid_backup": "Check the JSON file format, version and required records.",
+  "denied": "Check your permissions for this action.",
+  "offline": "Reconnect to Home Assistant and try again."
 }

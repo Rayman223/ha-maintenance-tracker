@@ -179,5 +179,11 @@
   "appliance_view": "Fiche appareil",
   "idle": "Au repos",
   "select_tasks": "Sélectionner des entretiens",
-  "batch_denied": "Accès refusé"
+  "batch_denied": "Accès refusé",
+  "missing_name": "Indiquez le nom de l’entretien.",
+  "missing_limit": "Indiquez un seuil positif en cycles, heures ou jours.",
+  "future_date": "Choisissez aujourd’hui ou une date passée.",
+  "invalid_backup": "Vérifiez le format JSON, la version et les champs obligatoires de la sauvegarde.",
+  "denied": "Vérifiez vos droits pour cette action.",
+  "offline": "Reconnectez-vous à Home Assistant puis réessayez."
 }

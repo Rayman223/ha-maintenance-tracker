@@ -667,11 +667,12 @@ function registerCards() {
           : null;
       if (get("initial_date")?.value)
         data.initial_date = get("initial_date").value;
-      if (
-        !data.name ||
-        !(data.limit_cycles || data.limit_hours || data.limit_days)
-      )
-        throw Object.assign(Error(), { code: "invalid_data" });
+      if (!data.name)
+        throw Object.assign(Error(), { code: "missing_name", field: get("name") });
+      if (!(data.limit_cycles || data.limit_hours || data.limit_days))
+        throw Object.assign(Error(), { code: "missing_limit", field: get("limit_cycles") });
+      if (data.initial_date && data.initial_date > this.dateInput())
+        throw Object.assign(Error(), { code: "future_date", field: get("initial_date") });
       return data;
     }
     groupOptions(list) {
@@ -1373,7 +1374,12 @@ function registerCards() {
       this.documentData = null;
       this.previewRows = null;
       this._render();
-      const document = JSON.parse(await file.text());
+      let document;
+      try {
+        document = JSON.parse(await file.text());
+      } catch {
+        throw Object.assign(Error(), {code:"invalid_backup"});
+      }
       const rows = await this.rpc("preview", {
         document,
         group: this.t("general"),
@@ -1382,22 +1388,30 @@ function registerCards() {
       this.previewRows = rows;
       this._render();
     }
+    errorLabel(error) {
+      if (this._hass?.connected === false) return "offline";
+      const code = error?.code;
+      if (["missing_name","missing_limit","invalid_backup","future_date"].includes(code))
+        return code;
+      if (["unauthorized","forbidden","unauthorized_user"].includes(code)) return "denied";
+      if (["connection_lost","disconnected","timeout"].includes(code)) return "offline";
+      return code === "invalid_data" ? "invalid" : "error";
+    }
     async run(fn) {
       if (this.busy) return;
       this.busy = true;
       this.message = "";
       const status = this.shadowRoot.querySelector("[role=status]");
+      status.classList.remove("error");
       status.textContent = this.t("loading");
       try {
         await fn();
         if (status.isConnected) status.textContent = this.message || "";
       } catch (error) {
-        console.debug("Appliance Care", error?.message || error?.code);
         const target = this.shadowRoot.querySelector("[role=status]");
         target.classList.add("error");
-        target.textContent = this.t(
-          error.code === "invalid_data" ? "invalid" : "error",
-        );
+        target.textContent = this.t(this.errorLabel(error));
+        error?.field?.focus?.();
       } finally {
         this.busy = false;
       }
