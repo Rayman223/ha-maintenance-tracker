@@ -1,5 +1,7 @@
 """Management commands for Appliance Care dashboards and automations."""
 
+import asyncio
+from datetime import timedelta
 from types import MappingProxyType
 
 import voluptuous as vol
@@ -13,11 +15,12 @@ from homeassistant.exceptions import (
 )
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
-from . import transfer
+from . import reminders, transfer
 from .const import CONF_DETECTION_MODE, DETECTION_MODE_NONE, DOMAIN, GENERAL_GROUP_ID
 
 
@@ -66,7 +69,7 @@ APPLIANCE = vol.Schema(
     {
         vol.Required("name"): TEXT,
         vol.Optional("detection_mode", default="none"): vol.In(
-            ["none", "state", "threshold"]
+            ["none", "state", "threshold", "counter"]
         ),
         vol.Optional("source_entity"): cv.entity_id,
         vol.Optional("power_threshold"): NUMBER,
@@ -77,6 +80,8 @@ APPLIANCE = vol.Schema(
 )
 SETTINGS = vol.Schema(
     {
+        vol.Optional("frequency"): vol.In(["instant", "daily", "weekly"]),
+        vol.Optional("weekday"): vol.All(int, vol.Range(min=0, max=6)),
         vol.Optional("enabled"): bool,
         vol.Optional("vacation_until"): vol.Any(
             None, vol.All(cv.date, lambda d: d.isoformat())
@@ -196,9 +201,13 @@ def describe(hass, entry):
         "can_link_general": can_link_general(entry),
         "counter": counter,
         "device": device.device_id if device else None,
+        "archived": entry.runtime_data.data.appliance.archived,
         "settings": entry.runtime_data.reminders,
         "tasks": [
             {
+                "key": k,
+                "archived": k in entry.runtime_data.data.tasks
+                and entry.runtime_data.data.tasks[k].archived,
                 "ref": handle(entry, t),
                 "config": dict(t.data),
                 "sensor": registry.async_get_entity_id(
@@ -217,6 +226,8 @@ def validate_appliance(config):
     if (mode != "none" and not appliance.get("source_entity")) or (
         mode == "state" and not appliance.get("active_states")
     ):
+        raise invalid()
+    if mode == "counter" and not appliance["source_entity"].startswith("sensor."):
         raise invalid()
     return appliance
 
@@ -333,6 +344,10 @@ async def query(hass, op, data):
     if not entry:
         raise invalid()
     coordinator = entry.runtime_data
+    if op == "archive":
+        return await coordinator.async_archive(
+            data.get("key"), vol.Schema(bool)(data["archived"])
+        )
     if op == "batch":
         used = refs(hass)
         tasks = [new_task(entry.title, t, used) for t in data["tasks"]]
@@ -352,6 +367,26 @@ async def query(hass, op, data):
     if op == "journal":
         return coordinator.journal(
             str(data.get("query", "")), max(0, int(data.get("offset", 0)))
+        )
+    if op == "correct_record":
+        changes = None
+        if not vol.Schema(bool)(data.get("remove", False)):
+            changes = vol.Schema(
+                {
+                    vol.Optional("date"): past_date,
+                    vol.Optional("note"): str,
+                    vol.Optional("part"): str,
+                    vol.Optional("cost"): NUMBER,
+                }
+            )(data["changes"])
+            if "date" in changes:
+                changes["date"] = dt_util.as_utc(
+                    dt_util.start_of_local_day(cv.date(changes["date"]))
+                ).isoformat()
+            if "cost" in changes:
+                changes["cost"] = round(changes["cost"], 2)
+        return await coordinator.async_correct_record(
+            data["subentry_id"], data["record_id"], changes
         )
     if op == "statistics":
         return coordinator.statistics(vol.In([7, 30, 365])(data["days"]))
@@ -380,7 +415,10 @@ async def dashboard(hass, connection, msg):
         HomeAssistantError,
         OverflowError,
     ):
-        connection.send_error(msg["id"], "invalid_data", "invalid_task")
+        code = (
+            "invalid_backup" if msg["op"] in ("preview", "restore") else "invalid_data"
+        )
+        connection.send_error(msg["id"], code, code)
         return
     connection.send_result(msg["id"], result)
 
@@ -388,6 +426,32 @@ async def dashboard(hass, connection, msg):
 def register(hass):
     """Install commands once per instance, resolving entries on every call."""
     websocket_api.async_register_command(hass, dashboard)
+    lock = asyncio.Lock()
+
+    async def digest_timer(_now):
+        if not lock.locked():
+            async with lock:
+                await reminders.send_digests(hass, entries(hass))
+
+    cancel = None
+    active = set()
+
+    def subscribe(entry):
+        nonlocal cancel
+        if not active:
+            cancel = async_track_time_interval(hass, digest_timer, timedelta(minutes=1))
+        active.add(entry.entry_id)
+
+        def unsubscribe():
+            nonlocal cancel
+            active.discard(entry.entry_id)
+            if not active and cancel:
+                cancel()
+                cancel = None
+
+        entry.async_on_unload(unsubscribe)
+
+    hass.data[DOMAIN + "_subscribe_digest"] = subscribe
 
     async def admin(call):
         if call.service == "reload":
@@ -419,7 +483,9 @@ def register(hass):
             raise Unauthorized
         for entry, task, _ in resolved:
             if call.service == "snooze":
-                await entry.runtime_data.async_snooze(task.subentry_id)
+                await entry.runtime_data.async_snooze(
+                    task.subentry_id, call.data.get("until")
+                )
             else:
                 await entry.runtime_data.async_mark_serviced(
                     task.subentry_id,
@@ -434,7 +500,12 @@ def register(hass):
         vol.Exclusive("task", "target"): str,
         vol.Exclusive("entity_id", "target"): cv.entity_ids,
     }
-    hass.services.async_register(DOMAIN, "snooze", perform, vol.Schema(target))
+    hass.services.async_register(
+        DOMAIN,
+        "snooze",
+        perform,
+        vol.Schema({**target, vol.Optional("until"): cv.datetime}),
+    )
     hass.services.async_register(
         DOMAIN,
         "mark_serviced",
