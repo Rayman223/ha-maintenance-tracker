@@ -8,7 +8,7 @@
 
 Suivez les entretiens de la maison selon le nombre de cycles, le temps de fonctionnement ou une date. Vous pouvez combiner ces trois critères. Le premier seuil atteint déclenche l’entretien.
 
-> **Préversion 0.2.0-beta.1** · Utilisez une installation neuve d’Appliance Care pour vos essais.
+> **Préversion 0.2.0-beta.2** · Sauvegardez Home Assistant avant la mise à jour. La migration vers le stockage v3 nécessite une restauration de la sauvegarde en cas de retour à une version antérieure.
 
 ## Installation
 
