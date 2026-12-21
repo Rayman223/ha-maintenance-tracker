@@ -1,6 +1,6 @@
 # Keep in sync with hacs.json and the minimum job in tests.yml.
 homeassistant==2025.12.0
-pytest-homeassistant-custom-component==0.13.298
+pytest-homeassistant-custom-component==0.13.316
 pytest-cov==7.0.0
 # aiodns 3.5.0 still needs the old ares_query_* types.
 pycares==4.11.0
